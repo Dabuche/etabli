@@ -20,6 +20,8 @@ DEFAUTS = {
     "recents": [],
     "lanceur": {"commande": "", "interpreteur": "auto", "env_conda": ""},
     "perimetres": {},
+    # Python proposé au modèle, par dossier (normcase) : {"mode": sien|utiliser|copier, "source", "installer"}
+    "environnements": {},
     "roles": [],               # rôles personnalisés : [{"nom", "consigne", "outils", "glyphe"}]          # dossier (normcase) -> {chemin relatif: "-" | "r" | "rw"}
 }
 NIVEAUX_MEMORISABLES = ("lecture", "prudent", "equilibre")    # « auto » ne se mémorise jamais
@@ -66,6 +68,12 @@ def valider(cfg):
     for k, v in list(cfg["perimetres"].items()):
         if not isinstance(v, dict) or any(m not in ("-", "r", "rw") for m in v.values()):
             cfg["perimetres"].pop(k)
+    if not isinstance(cfg["environnements"], dict):
+        cfg["environnements"] = {}
+    for k, v in list(cfg["environnements"].items()):
+        if not isinstance(v, dict) or v.get("mode") not in ("sien", "utiliser", "copier") \
+                or not isinstance(v.get("source", ""), str):
+            cfg["environnements"].pop(k)
     mem = cfg["memoire"]
     mem["active"] = bool(mem.get("active", True))
     for k, defaut, lo, hi in (("max_caracteres", 6000, 500, 40000), ("sessions", 5, 0, 30),
@@ -101,6 +109,9 @@ def sauver_preferences(racine, cfg):
     data["perimetres"] = cfg.get("perimetres", {})
     if not data["perimetres"]:
         data.pop("perimetres")
+    data["environnements"] = cfg.get("environnements", {})
+    if not data["environnements"]:
+        data.pop("environnements")
     data.setdefault("memoire", {})["active"] = bool(cfg["memoire"]["active"])
     data.setdefault("carte", {}).update(active=bool(cfg["carte"]["active"]), racines=list(cfg["carte"]["racines"]))
     if cfg["lanceur"].get("commande"):

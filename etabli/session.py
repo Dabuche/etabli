@@ -30,6 +30,7 @@ from . import roles as roles_mod
 from .lanceur import Lanceur
 from .perimetre import PolicyEtabli
 from .postes import POSTES, poste_valide, prompt_systeme
+from . import python_env
 
 ALL_MODES = ("ask", "plan", "code")
 EFFORTS = ("off", "low", "high")
@@ -160,6 +161,7 @@ class Atelier:
         self._role = None
         self._forcer = threading.local()
         self.nouveau_pc = None                           # compte rendu de etabli.nouveau_pc (au démarrage)
+        self.python, self._py_consigne = None, ""        # Python proposé au modèle (etabli.python_env)
         self.lanceur = Lanceur(lambda: self.sonder(),
                                lambda **e: self.bus.publish("lanceur", durable=False, **e),
                                pret=self._modele_pret)
@@ -231,8 +233,46 @@ class Atelier:
 
     # ------------------------------------------------------------ ouverture d'un dossier
 
-    def ouvrir(self, dossier, droits):
-        """Ouvre un dossier de travail. Lève ValueError (message lisible)."""
+    def _preparer_python(self, reel, droits, python):
+        """Réglage Python de ce dossier (donné, sinon retenu) et environnement actif.
+        Pour « copier », la copie est faite ici, avant tout changement d'état."""
+        cle = os.path.normcase(reel)
+        reglage = python if isinstance(python, dict) else self.config["environnements"].get(cle)
+        reglage = dict(reglage or {"mode": "sien"})
+        mode = reglage.get("mode", "sien")
+        if mode not in python_env.MODES:
+            raise ValueError("Python : mode sien, utiliser ou copier")
+        reglage = {"mode": mode, "source": str(reglage.get("source") or "").strip(),
+                   "installer": bool(reglage.get("installer"))}
+        actif = None
+        if mode != "sien":
+            env = python_env.resoudre(reglage["source"])
+            if mode == "copier":
+                if droits != "rw":
+                    raise ValueError("Python : copier un environnement demande la lecture et l'écriture")
+                self.bus.publish("python", durable=False, message="copie de l'environnement…")
+                actif = python_env.copier(env, reel, lambda m: self.bus.publish("python", durable=False, message=m))
+            else:
+                actif = env
+        return cle, reglage, actif
+
+    def _declarer_python(self, policy, reglage, actif):
+        """Déclare l'interpréteur choisi pour CETTE session (copie de security.json)."""
+        if not actif:
+            return
+        sec = json.loads(json.dumps(policy.security))
+        cmd = sec.setdefault("commands", {})
+        cmd["interpreters"] = list(cmd.get("interpreters", [])) + [actif["python"]]
+        from noyau.pyextras import cle_exe
+        cmd.setdefault("pip_envs", {})[cle_exe(actif["python"])] = \
+            reglage["mode"] == "copier" or reglage["installer"]
+        if actif["genre"] == "conda":
+            cmd.setdefault("env_path", {})[cle_exe(actif["python"])] = python_env.chemins_conda(actif["dossier"])
+        policy.security = sec
+
+    def ouvrir(self, dossier, droits, python=None):
+        """Ouvre un dossier de travail. Lève ValueError (message lisible).
+        python : {"mode", "source", "installer"} (sinon le réglage retenu pour ce dossier)."""
         if self.occupe():
             raise ValueError("un tour est en cours : arrêtez-le d'abord")
         if droits not in ("r", "rw"):
@@ -246,6 +286,15 @@ class Atelier:
             policy = PolicyEtabli([], self.racine, workspace=dossier, workspace_mode=droits, regles=regles)
         except (ValueError, Denied) as e:
             raise ValueError(getattr(e, "reason", None) or str(e)) from None
+        py_cle, py_reglage, py_actif = self._preparer_python(policy.workspace, droits, python)
+        self._declarer_python(policy, py_reglage, py_actif)
+        if py_reglage["mode"] == "sien":
+            self.config["environnements"].pop(py_cle, None)
+        else:
+            self.config["environnements"][py_cle] = py_reglage
+        self.python = {**py_reglage, "python": py_actif["python"] if py_actif else None,
+                       "genre": py_actif["genre"] if py_actif else None}
+        self._py_consigne = python_env.consigne(py_reglage, py_actif, policy.workspace)
         if not self.caps.get("ok"):
             self.sonder()
         n_ctx = int(self.caps.get("n_ctx") or 32768)
@@ -277,6 +326,7 @@ class Atelier:
         self._brancher_registre(reg)
         self.agent.system_prompt = lambda: (
             prompt_systeme(self.poste, self.workspace, self._droits_texte())
+            + self._py_consigne
             + (self.memoire.bloc_prompt(self._mem_texte) if self.memoire.active else "")
             + ("\n\n" + self._role_consigne() if self._role else ""))
         self.pieces, self.traces, self.changements = {}, {}, []
@@ -1110,6 +1160,7 @@ class Atelier:
             "attentes": list(self._attentes.keys()),
             "lanceur": {**self.config["lanceur"], **self.lanceur.public()},
             "nouveau_pc": self.nouveau_pc,
+            "python": self.python,
             "memoire": {"active": self.memoire.active, "injectee": bool(self._mem_texte)},
         }
 

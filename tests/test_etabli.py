@@ -1016,3 +1016,114 @@ class TestNouveauPC(unittest.TestCase):
     def test_identite_reelle(self):
         i = self._ident()
         self.assertTrue(i["id"] and i["nom"])
+
+
+# ====================================================================== Python proposé au modèle
+class TestPythonEnv(unittest.TestCase):
+    """sien / utiliser / copier un environnement ; pip permis seulement si coché."""
+
+    @classmethod
+    def setUpClass(cls):
+        import subprocess
+        cls.src = os.path.join(TMP, "env_source_" + uuid.uuid4().hex[:6])
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", cls.src], check=True)
+        from etabli import python_env
+        sp = python_env._site_packages(cls.src)
+        os.makedirs(os.path.join(sp, "paquet_maison"))
+        with open(os.path.join(sp, "paquet_maison", "__init__.py"), "w") as f:
+            f.write("VALEUR = 42\n")
+        cls.py = python_env._python_de(cls.src)
+
+    def _atelier(self):
+        return Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())
+
+    def _valider(self, at, commande):
+        from noyau import cmdguard
+        return cmdguard.validate(commande, at.policy, cwd=at.workspace, security=at.policy.security)
+
+    def test_resoudre(self):
+        from etabli import python_env
+        for s in (self.src, self.py, f'"{self.py}"'):
+            e = python_env.resoudre(s)
+            self.assertEqual(e["genre"], "venv")
+            self.assertEqual(os.path.normcase(e["python"]), os.path.normcase(os.path.realpath(self.py)))
+        for mauvais in ("", "env_qui_n_existe_pas", os.path.join(TMP, "absent")):
+            with self.assertRaises(ValueError):
+                python_env.resoudre(mauvais)
+        conda = os.path.join(TMP, "faux_conda_" + uuid.uuid4().hex[:6])
+        os.makedirs(os.path.join(conda, "conda-meta"))
+        os.makedirs(os.path.join(conda, "Library", "bin"))
+        shutil.copy(self.py, os.path.join(conda, "python.exe"))
+        e = python_env.resoudre(conda)
+        self.assertEqual(e["genre"], "conda")
+        self.assertIn(os.path.join(conda, "Library", "bin"), python_env.chemins_conda(conda))
+
+    def test_utiliser_sans_installer(self):
+        at = self._atelier()
+        at.ouvrir(dossier_demo(), "rw", {"mode": "utiliser", "source": self.src, "installer": False})
+        self.assertEqual(at.python["mode"], "utiliser")
+        self.assertIn(os.path.basename(self.py), at.agent.system_prompt())
+        self.assertIn("N'y installe rien", at.agent.system_prompt())
+        v = self._valider(at, f'"{self.py}" -m unittest -q')
+        self.assertTrue(v.ok, v.reason)
+        v = self._valider(at, f'"{self.py}" -m pip install requests')
+        self.assertFalse(v.ok)
+        self.assertIn("pas permis", v.reason)
+        # le réglage est retenu pour ce dossier
+        self.assertEqual(at.config["environnements"][os.path.normcase(at.workspace)]["mode"], "utiliser")
+
+    def test_utiliser_avec_installer(self):
+        at = self._atelier()
+        at.ouvrir(dossier_demo(), "rw", {"mode": "utiliser", "source": self.py, "installer": True})
+        v = self._valider(at, f'"{self.py}" -m pip install requests')
+        self.assertTrue(v.ok, v.reason)
+        self.assertIn("Tu peux y installer", at.agent.system_prompt())
+
+    def test_conda_pip_permis_et_path(self):
+        conda = os.path.join(TMP, "faux_conda_" + uuid.uuid4().hex[:6])
+        os.makedirs(os.path.join(conda, "conda-meta"))
+        os.makedirs(os.path.join(conda, "Library", "bin"))
+        shutil.copy(self.py, os.path.join(conda, "python.exe"))
+        exe = os.path.join(conda, "python.exe")
+        at = self._atelier()
+        at.ouvrir(dossier_demo(), "rw", {"mode": "utiliser", "source": conda, "installer": False})
+        self.assertFalse(self._valider(at, f'"{exe}" -m pip install requests').ok)
+        at.ouvrir(dossier_demo(), "rw", {"mode": "utiliser", "source": conda, "installer": True})
+        v = self._valider(at, f'"{exe}" -m pip install requests')
+        self.assertTrue(v.ok, v.reason)
+        self.assertTrue(v.limits.get("pip_hors_venv"))
+        self.assertIn(os.path.join(conda, "Library", "bin"), v.limits["path_prefix"])
+
+    def test_sans_choix_l_interpreteur_externe_reste_refuse(self):
+        at = self._atelier()
+        at.ouvrir(dossier_demo(), "rw")
+        self.assertFalse(self._valider(at, f'"{self.py}" -m unittest -q').ok)
+
+    def test_copier_puis_reutiliser(self):
+        import subprocess
+        d = dossier_demo()
+        at = self._atelier()
+        at.ouvrir(d, "rw", {"mode": "copier", "source": self.src})
+        copie = os.path.join(at.workspace, ".venv-etabli")
+        self.assertTrue(os.path.isfile(os.path.join(copie, "pyvenv.cfg")))
+        r = subprocess.run([at.python["python"], "-c", "import paquet_maison; print(paquet_maison.VALEUR)"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), "42")                     # paquets de l'original copiés
+        self.assertTrue(self._valider(at, f'"{at.python["python"]}" -m pip install requests').ok)
+        self.assertIn(".venv-etabli", at.agent.system_prompt())
+        with open(os.path.join(copie, "marque.txt"), "w") as f:
+            f.write("x")
+        at2 = self._atelier()
+        at2.ouvrir(d, "rw", {"mode": "copier", "source": self.src})   # copie existante : réutilisée
+        self.assertTrue(os.path.isfile(os.path.join(copie, "marque.txt")))
+        with self.assertRaises(ValueError):                           # copier demande l'écriture
+            self._atelier().ouvrir(dossier_demo(), "r", {"mode": "copier", "source": self.src})
+
+    def test_sien_signale_le_venv_existant(self):
+        import subprocess
+        d = dossier_demo()
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", os.path.join(d, ".venv")], check=True)
+        at = self._atelier()
+        at.ouvrir(d, "rw")
+        self.assertIn(".venv", at.agent.system_prompt())
+        self.assertIn("n'en crée pas un autre", at.agent.system_prompt())

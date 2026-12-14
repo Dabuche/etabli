@@ -276,7 +276,7 @@ def _check_python(args, security, policy, cwd, exe=None):
                 rest = args[i + 2:]
                 if mod == "venv":
                     return pyextras.check_venv(rest, policy, cwd), None
-                return pyextras.check_pip(rest, policy, cwd, exe), None
+                return pyextras.check_pip(rest, policy, cwd, exe, security), None
             strict_mod = mod in _PY_MOD_STRICT
             module_mode = True
             i += 2
@@ -396,6 +396,12 @@ def validate(command: str, policy, cwd: str, security: dict) -> Verdict:
         if stem == "python" and _is_pip(args):
             limits["net"] = True
             limits["timeout_s"] = max(limits["timeout_s"], pyextras.PIP_TIMEOUT_S)
+            if pyextras.pip_hors_venv(exe, cmdsec):
+                limits["pip_hors_venv"] = True
+        # environnement conda proposé par l'utilisateur : ses DLL en tête du PATH
+        prefixe = cmdsec.get("env_path", {}).get(pyextras.cle_exe(exe)) if stem == "python" else None
+        if prefixe:
+            limits["path_prefix"] = list(prefixe)
         return Verdict(True, "ok", argv=[exe] + args, warnings=warnings,
                        limits=limits)
     except ValueError as e:
@@ -461,8 +467,10 @@ def run(verdict, cwd, timeout=None, max_output=None) -> dict:
     if max_output is None:
         max_output = limits.get("max_output_chars", 8000)
     env = _clean_env()
+    if limits.get("path_prefix"):
+        env["PATH"] = os.pathsep.join(list(limits["path_prefix"]) + [env.get("PATH", "")])
     if limits.get("net"):
-        env = pyextras.net_env(env, os.environ)
+        env = pyextras.net_env(env, os.environ, hors_venv=bool(limits.get("pip_hors_venv")))
     proc = subprocess.Popen(verdict.argv, cwd=cwd, env=env,
                             stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

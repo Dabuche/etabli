@@ -191,6 +191,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(at.memoire_etat())
             if url.path == "/api/carte":
                 return self._json(at.carte_etat())
+            if url.path == "/api/pythons":
+                dossier = (q.get("dossier") or [""])[0]
+                from . import python_env
+                reel = os.path.realpath(dossier) if dossier and os.path.isdir(dossier) else None
+                return self._json({"proposes": python_env.proposes(reel),
+                                   "reglage": at.config["environnements"].get(os.path.normcase(reel)) if reel else None})
             if url.path == "/api/diagnostic":
                 return self._json(at.diagnostic())
         except ValueError as e:
@@ -284,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._deposer()
             d = self._corps_json()
             if route == "/api/ouvrir":
-                etat = at.ouvrir(d.get("dossier"), d.get("droits", "r"))
+                etat = at.ouvrir(d.get("dossier"), d.get("droits", "r"), d.get("python"))
                 self._memoriser_recent(etat["dossier"], d.get("droits", "r"))
                 return self._json(etat)
             if route == "/api/choisir-dossier":

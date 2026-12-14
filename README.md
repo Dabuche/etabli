@@ -64,6 +64,20 @@ ni `__pycache__`, et ne remplace jamais un dossier existant. Sur le nouveau PC :
 répertoires de ce PC-là. À vérifier : dans `config\security.json`, le chemin du script
 `ask_claude` (aide externe) est celui de l'ancien PC.
 
+### Python pour le modèle
+
+Dans l'accueil, **Python pour le modèle** choisit l'interpréteur que le modèle utilise dans ce
+dossier (choix retenu pour chaque dossier, visible dans `/status`) :
+
+| Choix | Ce que fait le modèle |
+|---|---|
+| **Le sien** (défaut) | crée son venv si besoin ; s'il en existe déjà un dans le dossier (`.venv`, `venv`…), on le lui signale et il le réutilise |
+| **Utiliser** un environnement | lance ses scripts avec cet environnement (venv, env conda par son nom ou son dossier, ou un `python.exe`). Il n'y installe des paquets que si la case **il peut y installer des paquets** est cochée ; sinon `pip install` est refusé |
+| **Copier** un environnement | l'environnement est copié une fois dans le dossier (`.venv-etabli`), puis réutilisé ; le modèle y installe ce qu'il veut, l'original n'est jamais touché. Conda : `conda create --clone --offline` ; venv : nouveau venv et copie de ses paquets |
+
+Un environnement conda est lancé avec ses dossiers `Library\bin` en tête du PATH (comme s'il
+était activé). L'interpréteur choisi n'est déclaré que pour la session : `security.json` ne change pas.
+
 ### Le modèle est lent sur ce PC ?
 
 Tapez **`/diagnostic`**. Établi affiche le processeur, la mémoire vive libre, la carte

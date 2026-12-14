@@ -77,6 +77,7 @@
     const inp = $("#in-dossier");
     if (!inp.value) inp.value = e.propose || (rec[0] && rec[0].dossier) || "";
     choisirDroits((rec[0] && rec[0].droits) || "rw");
+    chargerPython();
     const ul = $("#recents");
     ul.textContent = "";
     $("#lbl-recents").hidden = !rec.length;
@@ -85,7 +86,7 @@
       b.type = "button";
       b.appendChild(el("span", "droits", r.droits === "rw" ? "L+É" : "L"));
       b.appendChild(el("span", null, r.dossier));
-      b.addEventListener("click", () => { inp.value = r.dossier; choisirDroits(r.droits); ouvrir(); });
+      b.addEventListener("click", () => { inp.value = r.dossier; choisirDroits(r.droits); ouvrir(false); });
       li.appendChild(b);
       ul.appendChild(li);
     });
@@ -99,28 +100,66 @@
   }
   document.querySelectorAll("#bascule-droits button").forEach((b) =>
     b.addEventListener("click", () => choisirDroits(b.dataset.droits)));
+
+  // ------------------------------------------------------------ Python proposé au modèle
+  const AIDE_PY = {
+    sien: "",
+    utiliser: "Le modèle lance ses scripts avec cet environnement. Sans la case, il n'y installe rien.",
+    copier: "Copié une fois dans le dossier (.venv-etabli), puis réutilisé ; l'original n'est jamais touché. Demande la lecture et l'écriture.",
+  };
+  function choisirPython(m) {
+    S.python = Object.assign(S.python || {}, { mode: m });
+    document.querySelectorAll("#bascule-python button").forEach((b) =>
+      b.setAttribute("aria-checked", String(b.dataset.py === m)));
+    $("#py-detail").hidden = m === "sien";
+    $("#lbl-py-installer").hidden = m !== "utiliser";
+    $("#py-aide").textContent = AIDE_PY[m] || "";
+  }
+  document.querySelectorAll("#bascule-python button").forEach((b) =>
+    b.addEventListener("click", () => choisirPython(b.dataset.py)));
+  async function chargerPython() {
+    // réglage retenu pour ce dossier + environnements trouvés sur ce PC (conda, venvs du dossier)
+    try {
+      const r = await get("/api/pythons?dossier=" + encodeURIComponent($("#in-dossier").value || ""));
+      const dl = $("#liste-pythons");
+      dl.textContent = "";
+      (r.proposes || []).forEach((p) => { const o = el("option"); o.value = p.valeur; o.label = p.libelle; dl.appendChild(o); });
+      const g = r.reglage || { mode: "sien", source: "", installer: false };
+      $("#in-python").value = g.source || "";
+      $("#py-installer").checked = !!g.installer;
+      choisirPython(g.mode || "sien");
+    } catch (e) { choisirPython("sien"); }
+  }
+  $("#in-dossier").addEventListener("change", chargerPython);
   $("#btn-parcourir").addEventListener("click", async () => {
     const b = $("#btn-parcourir");
     b.disabled = true; b.textContent = "fenêtre ouverte…";
     try {
       const r = await post("/api/choisir-dossier", { depart: $("#in-dossier").value });
-      if (r.dossier) $("#in-dossier").value = r.dossier;
+      if (r.dossier) { $("#in-dossier").value = r.dossier; chargerPython(); }
     } catch (e) { toast(e.message, true); }
     b.disabled = false; b.textContent = "Parcourir…";
   });
   $("#form-ouvrir").addEventListener("submit", (ev) => { ev.preventDefault(); ouvrir(); });
 
-  async function ouvrir() {
+  async function ouvrir(avecPython = true) {
     const err = $("#err-ouvrir");
     err.hidden = true;
+    const corps = { dossier: $("#in-dossier").value, droits: S.droits };
+    if (avecPython && S.python) {
+      corps.python = { mode: S.python.mode, source: $("#in-python").value, installer: $("#py-installer").checked };
+    }
+    const bo = $("#btn-ouvrir");
+    if (corps.python && corps.python.mode === "copier") { bo.disabled = true; bo.firstChild.textContent = "Copie de l'environnement… "; }
     try {
-      await post("/api/ouvrir", { dossier: $("#in-dossier").value, droits: S.droits });
+      await post("/api/ouvrir", corps);
       await rafraichirEtat();
       afficherAtelier();
     } catch (e) {
       err.textContent = e.message;
       err.hidden = false;
     }
+    bo.disabled = false; bo.firstChild.textContent = "Ouvrir l'atelier ";
   }
 
   function carteModele(m) {
@@ -1209,6 +1248,9 @@
       const v = S.vitesses.length ? S.vitesses[S.vitesses.length - 1].toFixed(1) + " jetons/s" : "—";
       [["Modèle", m.ok ? `${m.nom} · ${fmtK(m.n_ctx)} de contexte · vision ${m.vision ? "oui" : "non"}` : "hors ligne (" + m.url + ")"],
        ["Dossier", `${e.dossier} (${e.droits === "rw" ? "lecture + écriture" : "lecture seule"})`],
+       ["Python", !e.python || e.python.mode === "sien" ? "le sien (venv du dossier s'il existe)"
+         : `${e.python.mode === "copier" ? "copie" : "environnement"} ${e.python.python} · ${e.python.genre}`
+           + (e.python.mode === "utiliser" ? (e.python.installer ? " · installation permise" : " · sans installation") : "")],
        ["Poste", (e.postes.find((p) => p.id === e.poste) || {}).nom || e.poste],
        ["Garde", (e.niveaux.find((n) => n.id === e.niveau) || {}).nom || e.niveau],
        ["Contexte", `${fmtK(j.prompt_tokens)} / ${fmtK(j.n_ctx)} jetons (${Math.round(j.used_pct || 0)} %) · consignes ${fmtK((j.prompt_tokens || 0) - (j.history_tokens || 0) - (j.tool_tokens || 0))} · conversation ${fmtK(j.history_tokens)} · outils ${fmtK(j.tool_tokens)} · fichiers ${fmtK(j.file_tokens)}`],

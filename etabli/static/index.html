@@ -45,6 +45,20 @@
         <button type="button" data-droits="r" role="radio">Lecture seule<small>il lit, il ne touche à rien</small></button>
         <button type="button" data-droits="rw" role="radio">Lecture &amp; écriture<small>chaque écriture vous est soumise</small></button>
       </div>
+      <div class="etiquette">Python pour le modèle</div>
+      <div class="bascule bascule-3" id="bascule-python" role="radiogroup">
+        <button type="button" data-py="sien" role="radio">Le sien<small>il réutilise ou crée son venv</small></button>
+        <button type="button" data-py="utiliser" role="radio">Utiliser<small>un environnement existant</small></button>
+        <button type="button" data-py="copier" role="radio">Copier<small>puis travailler dans la copie</small></button>
+      </div>
+      <div class="py-detail" id="py-detail" hidden>
+        <input id="in-python" type="text" list="liste-pythons" spellcheck="false"
+               placeholder="dossier d'environnement, python.exe ou nom d'env conda">
+        <datalist id="liste-pythons"></datalist>
+        <label class="py-installer" id="lbl-py-installer"><input type="checkbox" id="py-installer">
+          il peut y installer des paquets (pip)</label>
+        <small class="py-aide" id="py-aide"></small>
+      </div>
       <button type="submit" class="btn btn-plein btn-grand" id="btn-ouvrir">Ouvrir l'atelier <kbd>↵</kbd></button>
       <p class="erreur" id="err-ouvrir" hidden></p>
       <div class="etiquette" id="lbl-recents" hidden>Récemment</div>

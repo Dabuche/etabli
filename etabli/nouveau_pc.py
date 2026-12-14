@@ -23,7 +23,7 @@ import sqlite3
 import time
 
 FICHIER = "machine.json"
-CLES_PC = ("recents", "perimetres", "lanceur")          # + carte.racines
+CLES_PC = ("recents", "perimetres", "lanceur", "environnements")          # + carte.racines
 
 
 def identite():

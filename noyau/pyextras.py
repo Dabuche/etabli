@@ -90,8 +90,19 @@ def check_venv(rest, policy, cwd):
     return []
 
 
-def check_pip(rest, policy, cwd, exe):
-    """Retourne les avertissements ; lève ValueError si refusé."""
+def cle_exe(exe):
+    return os.path.normcase(os.path.realpath(exe))
+
+
+def pip_hors_venv(exe, cmdsec):
+    """True si l'utilisateur a permis pip dans cet interpréteur qui n'est pas un venv (conda)."""
+    return bool((cmdsec or {}).get("pip_envs", {}).get(cle_exe(exe))) and not is_venv_python(exe)
+
+
+def check_pip(rest, policy, cwd, exe, cmdsec=None):
+    """Retourne les avertissements ; lève ValueError si refusé.
+    cmdsec["pip_envs"] : {python normcase: bool} décidé par l'utilisateur pour la
+    session (environnement proposé au modèle) ; prioritaire sur la règle du venv."""
     if not rest or rest[0] not in _PIP_SUB:
         raise ValueError("pip : sous-commande autorisée : " + ", ".join(_PIP_SUB))
     sub, args = rest[0], rest[1:]
@@ -100,7 +111,11 @@ def check_pip(rest, policy, cwd, exe):
         if bad:
             raise ValueError(f"pip {sub} : option non autorisée {bad[0]!r}")
         return []
-    if not is_venv_python(exe):
+    choix = (cmdsec or {}).get("pip_envs", {}).get(cle_exe(exe))
+    if choix is False:
+        raise ValueError("pip install : l'utilisateur n'a pas permis d'installer dans cet "
+                         "environnement (lancez seulement vos scripts)")
+    if not choix and not is_venv_python(exe):
         raise ValueError("pip install : seulement dans un venv. Créez-le d'abord : "
                          "python -m venv .venv puis lancez son python.exe")
     i, pkgs = 0, 0
@@ -130,12 +145,13 @@ def check_pip(rest, policy, cwd, exe):
     return ["réseau : pip télécharge depuis PyPI"]
 
 
-def net_env(base_env, environ):
-    """Env d'une commande pip : proxys hérités + pip cantonné au venv."""
+def net_env(base_env, environ, hors_venv=False):
+    """Env d'une commande pip : proxys hérités + pip cantonné au venv (sauf
+    environnement conda permis par l'utilisateur)."""
     env = dict(base_env)
     for k in NET_ENV:
         if k in environ:
             env[k] = environ[k]
-    env.update({"PIP_REQUIRE_VIRTUALENV": "1", "PIP_NO_INPUT": "1",
+    env.update({"PIP_REQUIRE_VIRTUALENV": "0" if hors_venv else "1", "PIP_NO_INPUT": "1",
                 "PIP_DISABLE_PIP_VERSION_CHECK": "1"})
     return env
