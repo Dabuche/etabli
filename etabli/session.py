@@ -797,7 +797,7 @@ class Atelier:
         except OSError as e:
             raise ValueError(f"lecture impossible : {e.strerror}") from None
         for e in entries[:400]:
-            if e.name in (".git", "__pycache__", "node_modules", ".venv", "venv"):
+            if e.name in (".git", "__pycache__", "node_modules", ".venv", "venv", ".venv-etabli"):
                 genre = "masque"
             else:
                 genre = "dossier" if e.is_dir(follow_symlinks=False) else "fichier"

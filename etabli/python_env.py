@@ -241,6 +241,11 @@ def copier(env, workspace, publier=lambda msg: None):
     py = _python_de(dest)
     if not py:
         raise ValueError("la copie n'a pas produit de python.exe")
+    try:                                   # un clone conda n'en écrit pas : git ne doit pas le voir
+        with open(os.path.join(dest, ".gitignore"), "w", encoding="utf-8") as f:
+            f.write("# copie d'environnement faite par Établi\n*\n")
+    except OSError:
+        pass
     return {"python": os.path.realpath(py), "dossier": os.path.realpath(dest), "genre": genre_de(dest),
             "reutilisee": False}
 

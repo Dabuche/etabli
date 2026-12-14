@@ -17,7 +17,7 @@ from noyau import cmdguard
 from noyau.policy import Denied
 
 # Dossiers jamais parcourus ni montrés (bruit + sécurité)
-IGNORED_DIRS = {".git", "__pycache__", "node_modules"}
+IGNORED_DIRS = {".git", "__pycache__", "node_modules", ".venv-etabli"}   # .venv-etabli : copie d'environnement (Établi)
 # Au-delà de cette taille un fichier est ignoré dans les recherches
 MAX_SEARCH_BYTES = 1_000_000
 

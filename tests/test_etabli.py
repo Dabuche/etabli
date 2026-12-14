@@ -1143,6 +1143,8 @@ class TestPythonEnv(unittest.TestCase):
         at.ouvrir(d, "rw", {"mode": "copier", "source": self.src})
         copie = os.path.join(at.workspace, ".venv-etabli")
         self.assertTrue(os.path.isfile(os.path.join(copie, "pyvenv.cfg")))
+        with open(os.path.join(copie, ".gitignore"), encoding="utf-8") as f:
+            self.assertIn("*", f.read())                              # git du projet ne la voit pas
         r = subprocess.run([at.python["python"], "-c", "import paquet_maison; print(paquet_maison.VALEUR)"],
                            capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), "42")                     # paquets de l'original copiés

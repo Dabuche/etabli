@@ -27,7 +27,7 @@ DOSSIERS_EXCLUS = {
     "$RECYCLE.BIN", "System Volume Information", "$WINDOWS.~TMP", "WUDownloadCache",
     "uv", "uv_cache", "npm", "msys64", "steam", "Wizards of the Coast", "VortexMods",
     "vortex", "envs", "env_agent", "hf_cache", "LMStudioData", "Tor Browser",
-    "node_modules", ".venv", "venv", "__pycache__", ".git", ".cache",
+    "node_modules", ".venv", "venv", ".venv-etabli", "__pycache__", ".git", ".cache",
 }
 EXTENSIONS_EXCLUES = {".gguf", ".safetensors", ".bin", ".pt", ".onnx", ".iso", ".vhdx", ".img"}
 MARQUEURS_PROJET = {".git", "pyproject.toml", "package.json", "SPEC.md", "CLAUDE.md",

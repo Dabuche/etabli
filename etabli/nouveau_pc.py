@@ -137,7 +137,14 @@ def archiver(racine, etat_dir, ancien_nom, ident=None):
     archive = None
     if os.path.isdir(etat_dir) and _a_du_contenu(etat_dir):
         archive = _nom_libre(f"{etat_dir}.ancien-{_sur(ancien_nom)}-{time.strftime('%Y%m%d')}")
-        os.replace(etat_dir, archive)
+        try:
+            os.replace(etat_dir, archive)
+        except OSError as e:
+            # fichier tenu ouvert (antivirus qui scanne la copie…) : rien n'est changé, on
+            # réessaiera au prochain démarrage ; la carte garde sa propre protection
+            return {"ancien_pc": ancien_nom, "archive": None, "config_archivee": None,
+                    "erreur": f"state\\ n'a pas pu être déplacé ({e.strerror or e}) : "
+                              "fermez ce qui l'utilise et relancez Établi"}
     copie_cfg = _reinitialiser_config(racine, ancien_nom)
     _ecrire(etat_dir, ident)
     return {"ancien_pc": ancien_nom, "archive": archive, "config_archivee": copie_cfg}

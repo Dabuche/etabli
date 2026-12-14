@@ -48,7 +48,9 @@ def _verifier_pc():
     from etabli import nouveau_pc
     etat = os.environ.get("ETABLI_ETAT") or os.path.join(RACINE, "state")
     r = nouveau_pc.verifier(RACINE, etat)
-    if r:
+    if r and r.get("erreur"):
+        print(f"\n   Nouveau PC détecté, mais {r['erreur']}")
+    elif r:
         print(f"\n   Nouveau PC : l'état de {r['ancien_pc']} (carte, mémoire, journal) est archivé"
               + (f" dans {r['archive']}" if r["archive"] else "") + ".\n   Établi repart d'une page blanche.")
     return r

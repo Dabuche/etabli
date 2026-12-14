@@ -27,8 +27,10 @@ _PRIORITES = {0x40: "basse", 0x4000: "sous la normale", 0x20: "normale",
 
 def _run(argv, timeout=8):
     try:
+        # netstat, powercfg… écrivent dans la page de code OEM de la console (ex. « Équilibré »)
         r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
-                           creationflags=_NO_WINDOW, encoding="utf-8", errors="replace")
+                           creationflags=_NO_WINDOW, encoding="oem" if sys.platform == "win32" else "utf-8",
+                           errors="replace")
         return r.stdout if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""

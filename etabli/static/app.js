@@ -1709,7 +1709,8 @@
     const np = S.etat.nouveau_pc;
     if (np) {
       const a = $("#avis-pc");
-      a.textContent = `Nouveau PC : la carte des fichiers, la mémoire des projets et les réglages de ${np.ancien_pc} `
+      if (np.erreur) a.textContent = "Nouveau PC détecté, mais " + np.erreur + ".";
+      else a.textContent = `Nouveau PC : la carte des fichiers, la mémoire des projets et les réglages de ${np.ancien_pc} `
         + `ne valent pas ici. Établi repart d'une page blanche (rien n'est effacé : ancien état dans `
         + `${np.archive || "—"}). Choisissez un dossier, puis /carte pour les répertoires de ce PC.`;
       a.hidden = false;
