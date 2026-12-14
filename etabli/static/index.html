@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="jour">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Établi</title>
+<link rel="icon" href="/static/sceau.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/vendor/katex.min.js" defer></script>
+<script src="/static/md.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+
+<!-- ========================================================= accueil -->
+<section id="accueil" class="accueil" hidden>
+  <div class="accueil-grille">
+    <div class="accueil-gauche">
+      <svg class="trace-compas" viewBox="0 0 320 320" aria-hidden="true">
+        <circle class="t1" cx="160" cy="160" r="128"/>
+        <circle class="t2" cx="160" cy="160" r="86"/>
+        <path class="t3" d="M160 20 V300 M20 160 H300"/>
+        <path class="t4" d="M160 160 L250 70"/>
+        <rect class="t5" x="112" y="112" width="96" height="96"/>
+        <text x="168" y="152" class="cote">r = 128</text>
+      </svg>
+      <h1 class="marque">Établi</h1>
+      <p class="devise">L'atelier d'IA locale.<br>Votre modèle, vos fichiers, votre machine.</p>
+      <ul class="promesses">
+        <li><span class="puce">01</span><b>Rien ne sort.</b> Le modèle tourne ici ; Établi ne parle qu'à 127.0.0.1.</li>
+        <li><span class="puce">02</span><b>Vous visez chaque geste.</b> Écritures et commandes passent par un ordre de modification.</li>
+        <li><span class="puce">03</span><b>Tout est réversible.</b> Chaque fichier modifié est sauvegardé et restaurable.</li>
+      </ul>
+    </div>
+
+    <form class="accueil-droite" id="form-ouvrir" autocomplete="off">
+      <div class="etiquette">Pièce à travailler</div>
+      <div class="champ-dossier">
+        <input id="in-dossier" type="text" placeholder="D:\projets\mon-projet" spellcheck="false">
+        <button type="button" class="btn" id="btn-parcourir">Parcourir…</button>
+      </div>
+      <div class="etiquette">Droits accordés au modèle</div>
+      <div class="bascule" id="bascule-droits" role="radiogroup">
+        <button type="button" data-droits="r" role="radio">Lecture seule<small>il lit, il ne touche à rien</small></button>
+        <button type="button" data-droits="rw" role="radio">Lecture &amp; écriture<small>chaque écriture vous est soumise</small></button>
+      </div>
+      <button type="submit" class="btn btn-plein btn-grand" id="btn-ouvrir">Ouvrir l'atelier <kbd>↵</kbd></button>
+      <p class="erreur" id="err-ouvrir" hidden></p>
+      <div class="etiquette" id="lbl-recents" hidden>Récemment</div>
+      <ul class="recents" id="recents"></ul>
+      <div class="carte-modele" id="carte-modele"></div>
+    </form>
+  </div>
+</section>
+
+<!-- ========================================================= atelier -->
+<section id="atelier" class="atelier" hidden>
+  <header class="regle">
+    <div class="logo"><img src="/static/sceau.svg" alt=""><span>Établi</span></div>
+    <nav class="postes" id="postes" aria-label="Postes"></nav>
+    <div class="regle-droite">
+      <div class="pouls" id="pouls" title="Vitesse de génération">
+        <svg id="spark" viewBox="0 0 80 22" aria-hidden="true"></svg>
+        <span id="vitesse">— t/s</span>
+      </div>
+      <button class="btn-entete" id="btn-roles" title="Lancer un rôle sur le travail en cours : vérifier, planifier, résumer…"><span aria-hidden="true">✓</span> Rôles</button>
+      <button class="btn-entete" id="btn-palette" title="Toutes les commandes (Ctrl+K)"><span aria-hidden="true">☰</span> Commandes <kbd>Ctrl K</kbd></button>
+      <button class="icone" id="btn-theme" title="Jour / nuit">◐</button>
+    </div>
+  </header>
+
+  <aside class="perimetre" id="perimetre">
+    <div class="panneau-titre">Périmètre <span class="aide" title="Ce que le modèle peut voir. Cliquez la pastille à gauche d'un fichier ou dossier : hérité → L (lecture) → L+É (écriture) → ∅ (masqué). Trait plein : règle posée ici ; pointillé : héritée. Les fichiers scellés (secrets) restent toujours invisibles.">?</span></div>
+    <div class="racine" id="racine"></div>
+    <div class="arbre" id="arbre" role="tree"></div>
+    <div class="legende">
+      <span><i class="pt lu"></i>lu</span><span><i class="pt ecrit"></i>modifié</span><span><i class="sceau-mini">✶</i>scellé</span></div>
+    <div class="legende"><span><b class="droit-pastille d-r">L</b>lecture</span><span><b class="droit-pastille d-rw">L+É</b>écriture</span><span><b class="droit-pastille d-masque">∅</b>masqué</span>
+    </div>
+  </aside>
+
+  <main class="fil-zone">
+    <div class="fil" id="fil" aria-live="polite"></div>
+    <div class="plume" id="plume">
+      <div class="roles" id="roles" aria-label="Rôles : une action ponctuelle sur la conversation"></div>
+      <div class="pieces-jointes" id="jointes"></div>
+      <ul class="suggestions-cmd" id="suggestions" role="listbox" hidden></ul>
+      <textarea id="saisie" rows="1" placeholder="Décrivez le travail… (Entrée pour envoyer, Maj+Entrée : ligne, / : commandes)" spellcheck="true"></textarea>
+      <div class="plume-barre">
+        <label class="btn-ghost" title="Joindre images, PDF ou texte">＋ pièce<input type="file" id="in-fichier" multiple hidden></label>
+        <span class="poste-actif" id="poste-actif"></span>
+        <div class="effort" id="effort" title="Effort de réflexion du modèle">
+          <button data-effort="off">vif</button><button data-effort="low">posé</button><button data-effort="high">profond</button>
+        </div>
+        <span class="espace"></span>
+        <button class="btn btn-arret" id="btn-arret" hidden>■ Arrêter <kbd>Échap</kbd></button>
+        <button class="btn btn-plein" id="btn-envoyer">Envoyer <kbd>↵</kbd></button>
+      </div>
+    </div>
+  </main>
+
+  <aside class="etabli" id="etabli">
+    <div class="panneau-titre">Instruments</div>
+    <div class="manometre" id="manometre"></div>
+    <div class="jauge-legende" id="jauge-legende"></div>
+
+    <div class="panneau-titre">Niveau de garde</div>
+    <div class="niveaux" id="niveaux"></div>
+    <p class="niveau-aide" id="niveau-aide"></p>
+
+    <div class="panneau-titre">Pièces sur l'établi</div>
+    <div class="pieces" id="pieces"><p class="vide">Glissez ici des images, PDF ou fichiers texte — ou collez une capture (Ctrl+V).</p></div>
+
+    <div class="panneau-titre">Registre des modifications</div>
+    <ol class="registre" id="registre"><li class="vide">Aucune modification.</li></ol>
+  </aside>
+
+  <footer class="cartouche" id="cartouche"></footer>
+</section>
+
+<div class="depot" id="depot" hidden><div>Déposez sur l'établi</div></div>
+<div class="palette" id="palette" hidden>
+  <div class="palette-boite">
+    <input id="palette-in" placeholder="Commande…" spellcheck="false">
+    <ul id="palette-liste"></ul>
+  </div>
+</div>
+<div class="loupe" id="loupe" hidden><img id="loupe-img" alt=""></div>
+<div class="toasts" id="toasts"></div>
+</body>
+</html>

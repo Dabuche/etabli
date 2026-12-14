@@ -1,0 +1,173 @@
+"""etabli.lanceur : démarre le serveur du modèle (llama.cpp) depuis Établi.
+
+La commande est tapée par l'utilisateur dans l'interface et mémorisée dans
+config/etabli.json. Le modèle n'y a jamais accès : ce n'est pas un outil.
+Elle s'ouvre dans une console Windows réduite, indépendante d'Établi : fermer
+Établi laisse le modèle allumé ; fermer la console l'arrête.
+"""
+import os
+import shlex
+import subprocess
+import sys
+import threading
+import time
+
+INTERPRETEURS = ("auto", "powershell", "cmd", "anaconda")
+DELAI_CHARGEMENT = 600          # s : un gros modèle sur disque lent peut être long
+PERIODE = 2.0                   # s entre deux sondages
+
+_CREATE_NEW_CONSOLE = 0x00000010
+_CREATE_NO_WINDOW = 0x08000000
+_CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+_SW_SHOWMINNOACTIVE = 7
+
+
+def _premier_mot(commande):
+    c = commande.strip()
+    if c.startswith(("'", '"')):
+        fin = c.find(c[0], 1)
+        return c[1:fin] if fin > 0 else c[1:]
+    try:
+        return shlex.split(c, posix=False)[0]
+    except (ValueError, IndexError):
+        return c.split()[0] if c.split() else ""
+
+
+def deviner(commande):
+    """Interpréteur adapté à la commande : .ps1 -> PowerShell, sinon cmd."""
+    return "powershell" if _premier_mot(commande).lower().endswith(".ps1") else "cmd"
+
+
+def chercher_conda():
+    """Chemin de activate.bat d'Anaconda ou Miniconda, ou None."""
+    bases = [os.environ.get(v, "") for v in ("USERPROFILE", "ProgramData", "LOCALAPPDATA")]
+    noms = ("anaconda3", "miniconda3", "Anaconda3", "Miniconda3", "miniforge3")
+    for b in filter(None, bases):
+        for n in noms:
+            for sous in (n, os.path.join("Continuum", n)):
+                p = os.path.join(b, sous, "Scripts", "activate.bat")
+                if os.path.isfile(p):
+                    return p
+    return None
+
+
+def construire(commande, interpreteur="auto", env_conda="", conda=None):
+    """argv à lancer. La console reste ouverte (-NoExit, /k) pour lire une erreur."""
+    commande = (commande or "").strip()
+    if not commande:
+        raise ValueError("commande de lancement vide")
+    if "\n" in commande or "\r" in commande or len(commande) > 2000:
+        raise ValueError("commande : une seule ligne, 2000 caractères au plus")
+    if interpreteur not in INTERPRETEURS:
+        raise ValueError("interpréteur : auto, powershell, cmd ou anaconda")
+    if interpreteur == "auto":
+        interpreteur = deviner(commande)
+    if interpreteur == "powershell":
+        cmd_ps = ("& " + commande) if commande[0] in "'\"" else commande
+        return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit",
+                "-Command", cmd_ps]
+    if interpreteur == "cmd":
+        return ["cmd.exe", "/k", commande]
+    activate = conda or chercher_conda()
+    if not activate:
+        raise ValueError("Anaconda introuvable (activate.bat) : choisissez cmd ou PowerShell")
+    env = (env_conda or "").strip()
+    if env and not all(ch.isalnum() or ch in "-_." for ch in env):
+        raise ValueError("environnement conda : lettres, chiffres, - _ . seulement")
+    activer = f'call "{activate}" {env}' if env else f'call "{activate}"'
+    return ["cmd.exe", "/k", f"{activer} && {commande}"]
+
+
+def ligne(argv):
+    """Ligne de commande Windows. Pour cmd, toute la commande est entourée d'une paire
+    de guillemets que cmd /k retire : les guillemets de l'utilisateur restent intacts."""
+    if argv[0] == "cmd.exe":
+        return f'cmd.exe /k "{argv[2]}"'
+    return subprocess.list2cmdline(argv)
+
+
+class Lanceur:
+    """Un seul serveur lancé à la fois. `sonder` renvoie les capacités (dict avec « ok »),
+    `publier(**etat)` diffuse l'état à l'interface."""
+
+    def __init__(self, sonder, publier, fenetre=True):
+        self._sonder = sonder
+        self._publier = publier
+        self.fenetre = fenetre
+        self.proc = None
+        self.etat = "inactif"           # inactif | chargement | pret | echec | arrete
+        self.message = ""
+        self._lock = threading.Lock()
+
+    def public(self):
+        return {"etat": self.etat, "message": self.message,
+                "lance_ici": self.proc is not None and self.proc.poll() is None}
+
+    def _changer(self, etat, message=""):
+        self.etat, self.message = etat, message
+        self._publier(**self.public())
+
+    def demarrer(self, commande, interpreteur="auto", env_conda=""):
+        argv = construire(commande, interpreteur, env_conda)
+        with self._lock:
+            if self.proc is not None and self.proc.poll() is None:
+                raise ValueError("le modèle lancé par Établi tourne déjà")
+            if self._sonder().get("ok"):
+                raise ValueError("un modèle répond déjà à cette adresse : rien à lancer")
+            kw = {"cwd": os.path.expanduser("~")}
+            if sys.platform == "win32":
+                if self.fenetre:
+                    si = subprocess.STARTUPINFO()
+                    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                    si.wShowWindow = _SW_SHOWMINNOACTIVE
+                    kw.update(creationflags=_CREATE_NEW_CONSOLE, startupinfo=si)
+                else:
+                    kw.update(creationflags=_CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                cible = ligne(argv)
+            else:
+                cible = argv
+            try:
+                # hors du « job » d'Établi quand c'est permis : le modèle survit à Établi
+                kw2 = dict(kw, creationflags=kw.get("creationflags", 0) | _CREATE_BREAKAWAY_FROM_JOB) \
+                    if sys.platform == "win32" else kw
+                try:
+                    self.proc = subprocess.Popen(cible, **kw2)  # noqa: S603 (commande de l'utilisateur)
+                except PermissionError:
+                    self.proc = subprocess.Popen(cible, **kw)   # noqa: S603
+            except OSError as e:
+                raise ValueError(f"lancement impossible : {e}") from e
+            self._changer("chargement", "console réduite dans la barre des tâches")
+        threading.Thread(target=self._attendre, args=(self.proc,), daemon=True).start()
+
+    def _attendre(self, proc):
+        t0 = time.time()
+        while time.time() - t0 < DELAI_CHARGEMENT:
+            if proc is not self.proc:
+                return
+            if self._sonder().get("ok"):
+                return self._changer("pret", f"prêt en {time.time() - t0:.0f} s")
+            if proc.poll() is not None:
+                return self._changer("echec", "la console s'est fermée avant que le modèle réponde "
+                                              f"(code {proc.returncode})")
+            time.sleep(PERIODE)
+        self._changer("echec", "pas de réponse après 10 min : regardez la console du modèle")
+
+    def arreter(self):
+        """Arrête uniquement ce qu'Établi a lancé (console et processus enfants)."""
+        with self._lock:
+            p = self.proc
+            if p is None or p.poll() is not None:
+                raise ValueError("aucun modèle lancé par Établi n'est en marche")
+            if sys.platform == "win32":
+                subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"],
+                               capture_output=True, creationflags=_CREATE_NO_WINDOW)
+            else:
+                p.kill()
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                pass
+            self.proc = None
+        self._sonder()
+        self._changer("arrete", "modèle arrêté")

@@ -1,0 +1,14 @@
+# Propre à ce PC : jamais dans git (un clone part d'une page blanche)
+state/
+config/etabli.json
+config/*.bak
+config/*.tmp
+
+# Environnements et fichiers compilés
+.venv/
+__pycache__/
+*.pyc
+
+# Fichiers temporaires des tests
+_tmp_tests/
+*.tmp

@@ -1,0 +1,134 @@
+"""Tests consigne 3c : run_command, git_status, git_diff + list_files dossiers."""
+import os
+import shutil
+import subprocess
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from noyau.policy import Policy  # noqa: E402
+from noyau.audit import Audit  # noqa: E402
+from noyau.fileops import FileOps  # noqa: E402
+import fixtures  # noqa: E402
+
+GIT = shutil.which("git")
+
+
+class Approver:
+    def __init__(self, result=True):
+        self.result = result
+        self.calls = []
+
+    def __call__(self, kind, title, detail):
+        self.calls.append((kind, title, detail))
+        return self.result
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.ws = fixtures.new_dir("ws")
+        hn = fixtures.new_dir("hn")
+        self.state = os.path.join(hn, "state")
+        self.pol = Policy([(self.ws, "rw")], hn, workspace=self.ws)
+        self.audit = Audit(os.path.join(self.state, "audit.jsonl"))
+
+    def tearDown(self):
+        fixtures.cleanup()
+
+    def fo(self, ap):
+        return FileOps(self.pol, ap, self.audit, self.state, self.ws)
+
+    def write(self, rel, text):
+        p = os.path.join(self.ws, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(text)
+        return p
+
+    def read(self, p):
+        with open(p, encoding="utf-8") as f:
+            return f.read()
+
+    def audit_text(self):
+        with open(os.path.join(self.state, "audit.jsonl"), encoding="utf-8") as f:
+            return f.read()
+
+
+class TestRunCommand(Base):
+    def test_ok_approuve(self):
+        self.write("make.py",
+                   "open('sortie.txt', 'w').write('fait\\n')\nprint('fait')\n")
+        ap = Approver()
+        out = self.fo(ap).run_command("python make.py")
+        self.assertTrue(out.startswith("exit=0"), out)
+        self.assertIn("fait", out)
+        self.assertEqual(self.read(os.path.join(self.ws, "sortie.txt")), "fait\n")
+        self.assertEqual(ap.calls[0][0], "command")
+        self.assertIn("run_command", self.audit_text())
+
+    def test_refus_utilisateur_rien_execute(self):
+        self.write("make.py", "open('sortie.txt', 'w').write('x')\n")
+        out = self.fo(Approver(result=False)).run_command("python make.py")
+        self.assertTrue(out.startswith("REFUSE:"), out)
+        self.assertFalse(os.path.exists(os.path.join(self.ws, "sortie.txt")))
+
+    def test_refus_structurel_sans_approbation(self):
+        self.write("make.py", "print(1)\n")
+        ap = Approver()
+        fo = self.fo(ap)
+        self.assertTrue(fo.run_command("powershell whoami").startswith("REFUSE:"))
+        self.assertTrue(fo.run_command("python make.py | more").startswith("REFUSE:"))
+        self.assertTrue(fo.run_command("python -c print(1)").startswith("REFUSE:"))
+        self.assertEqual(ap.calls, [])          # aucune approbation demandée
+        self.assertIn("deny", self.audit_text())
+
+    def test_argv_et_warnings_a_lapprobation(self):
+        self.write("make.py", "import shutil\nprint(1)\n")
+        ap = Approver()
+        self.fo(ap).run_command("python make.py")
+        kind, title, detail = ap.calls[0]
+        self.assertEqual(kind, "command")
+        self.assertIn("make.py", detail)        # argv exact montré
+        self.assertIn("python", detail)
+        self.assertIn("shutil", detail)         # warnings repris dans le détail
+        self.assertNotIn("\n", detail)          # détail sur une seule ligne
+
+
+@unittest.skipUnless(GIT, "git indisponible")
+class TestGit(Base):
+    def test_hors_depot(self):
+        out = self.fo(Approver()).git_status()
+        self.assertTrue(out.startswith("ERREUR:"), out)
+        self.assertTrue(self.fo(Approver()).git_diff().startswith("ERREUR:"))
+
+    def test_status_et_diff_dans_depot(self):
+        subprocess.run([GIT, "init"], cwd=self.ws, shell=False,
+                       capture_output=True, check=False)
+        self.write("a.txt", "l1\n")
+        subprocess.run([GIT, "add", "a.txt"], cwd=self.ws, shell=False,
+                       capture_output=True, check=False)
+        fo = self.fo(Approver())
+        st = fo.git_status()
+        self.assertIn("##", st, st)
+        self.assertIn("a.txt", st)
+        d = fo.git_diff(staged=True)
+        self.assertIn("a.txt", d)
+        self.assertIn("l1", d)
+        self.assertIn("a.txt", fo.git_diff(path="a.txt", staged=True))
+
+
+class TestListDirs(Base):
+    def test_sous_dossiers_affiches(self):
+        self.write("f.txt", "f")
+        self.write("sub/g.txt", "g")
+        fo = self.fo(Approver())
+        simple = fo.list_files(".")
+        self.assertIn("f.txt", simple)
+        self.assertIn("sub/", simple)           # dossier montré avec "/"
+        self.assertNotIn("g.txt", simple)       # pas récursif
+        reco = fo.list_files(".", recursive=True)
+        self.assertIn("sub/g.txt", reco)
+
+
+if __name__ == "__main__":
+    unittest.main()

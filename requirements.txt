@@ -1,0 +1,17 @@
+# Établi n'a besoin que de Python 3.10+ (bibliothèque standard).
+# Les paquets ci-dessous sont FACULTATIFS : chacun active une fonction.
+# Installation conseillée : double-clic sur INSTALLER.bat (crée .venv\ et installe tout).
+# À la main : python -m venv .venv  puis  .venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# Calcul (outil « calculer », onglets Atelier et Analyse)
+sympy>=1.12
+numpy>=1.26
+scipy>=1.11
+matplotlib>=3.8
+
+# PDF : pymupdf est le plus fidèle ; pypdf sert de repli
+pymupdf>=1.24
+pypdf>=4.0
+
+# Images : réduction avant envoi au modèle
+Pillow>=10.0
