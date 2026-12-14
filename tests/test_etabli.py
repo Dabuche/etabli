@@ -373,6 +373,43 @@ class TestLanceur(unittest.TestCase):
         with self.assertRaises(ValueError):                       # rien d'autre à arrêter
             at.lanceur.arreter()
 
+    def test_port_dans_la_commande(self):
+        from etabli.lanceur import avec_port, port_de
+        self.assertEqual(avec_port("llama-server -m m.gguf --port {port}", 9001), ("llama-server -m m.gguf --port 9001", True))
+        self.assertEqual(avec_port("llama-server -m m.gguf --port 8083 -c 4096", 9001)[0], "llama-server -m m.gguf --port 9001 -c 4096")
+        self.assertEqual(avec_port(r"D:\x.ps1 -Port 8083 -Vision", 9001)[0], r"D:\x.ps1 -Port 9001 -Vision")
+        self.assertEqual(avec_port("llama-server -m m.gguf", 9001), ("llama-server -m m.gguf --port 9001", True))
+        self.assertEqual(avec_port(r"D:\session.bat", 9001), (r"D:\session.bat", False))   # inconnu : intact
+        self.assertEqual(avec_port("llama-server --n-cpu-moe 40 --port=8083", 9001)[0], "llama-server --n-cpu-moe 40 --port=9001")
+        self.assertEqual(port_de("x --port 8085"), 8085)
+        # script .ps1 qui déclare $Port : -Port ajouté ; sinon intact
+        d = os.path.join(TMP, "ps1_" + uuid.uuid4().hex[:6]); os.makedirs(d)
+        avec, sans = os.path.join(d, "avec.ps1"), os.path.join(d, "sans.ps1")
+        with open(avec, "w", encoding="utf-8") as f:
+            f.write("# lance\nparam([string]$Quant = 'a', [int]$Port = 8083)\n& llama-server --port $Port\n")
+        with open(sans, "w", encoding="utf-8") as f:
+            f.write("param([string]$Quant)\n& llama-server --port 8083\n")
+        self.assertEqual(avec_port(f"{avec} -Vision", 9001), (f"{avec} -Vision -Port 9001", True))
+        self.assertEqual(avec_port(sans, 9001), (sans, False))
+
+    def test_changer_les_ports(self):
+        rac = os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6])
+        os.makedirs(os.path.join(rac, "config"))
+        c = cfg()
+        at = Atelier(rac, c)
+        r = at.changer_ports(9123, 8899)
+        self.assertEqual((r["port_modele"], r["port_etabli"]), (9123, 8899))
+        self.assertEqual(at.client.base_url, "http://127.0.0.1:9123")
+        self.assertFalse(at.caps["ok"])                                 # rien n'écoute sur 9123
+        config_mod.sauver_preferences(rac, at.config)
+        relu = config_mod.charger(rac)
+        self.assertEqual((relu["serveur"]["url"], relu["interface"]["port"]), ("http://127.0.0.1:9123", 8899))
+        for pm, pe in ((9000, 9000), (80, 8899), ("abc", 8899), (9123, 70000)):
+            with self.assertRaises(ValueError):
+                at.changer_ports(pm, pe)
+        at.changer_ports(URL_LLM.rsplit(":", 1)[1], None)               # retour au faux modèle
+        self.assertTrue(at.caps["ok"])
+
     def test_diagnostic_lit_les_reglages(self):
         from etabli import diagnostic
         r = diagnostic._resumer_commande('llama-server.exe -m "D:\\m.gguf" -ngl 99 --n-cpu-moe 40 -c 65500 -t 12 -ub 1024 --cache-type-k q8_0')

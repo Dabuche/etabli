@@ -625,3 +625,6 @@ kbd {
 .py-detail input[type=text] { width: 100%; font: 13px var(--mono); padding: 8px 10px; border: 1px solid var(--trait-fort); border-radius: var(--r); background: var(--papier); color: var(--encre); }
 .py-installer { font-size: 13px; color: var(--encre-2); display: flex; gap: 6px; align-items: center; }
 .py-aide { font-size: 12px; color: var(--encre-3); }
+.ports { gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--encre-2); margin-top: 6px; }
+.ports input { width: 78px; font: 12.5px var(--mono); padding: 3px 6px; border: 1px solid var(--trait-fort); border-radius: 3px; background: var(--papier); color: var(--encre); }
+.ports .btn { padding: 3px 10px; font-size: 12px; }

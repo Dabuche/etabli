@@ -6,6 +6,7 @@ Elle s'ouvre dans une console Windows réduite, indépendante d'Établi : fermer
 Établi laisse le modèle allumé ; fermer la console l'arrête.
 """
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -49,6 +50,46 @@ def chercher_conda():
                 if os.path.isfile(p):
                     return p
     return None
+
+
+_RE_PORT = re.compile(r"(?i)(?<![\w-])(--port|-Port)(\s+|=)(\d{1,5})\b")
+
+
+def _script_a_param_port(chemin):
+    """Vrai si le script PowerShell déclare un paramètre $Port."""
+    try:
+        with open(chemin, encoding="utf-8-sig", errors="replace") as f:
+            debut = f.read(20000)
+    except OSError:
+        return False
+    return re.search(r"(?is)\bparam\s*\(.*?\$Port\b", debut) is not None
+
+
+def avec_port(commande, port):
+    """Met le port choisi dans la commande. Renvoie (commande, appliqué ?) :
+    {port} est remplacé ; sinon la valeur de --port / -Port ; sinon -Port est ajouté
+    à un script .ps1 qui déclare ce paramètre, --port à llama-server. Jamais d'ajout
+    à l'aveugle : un autre script peut ne pas connaître l'option."""
+    c = str(commande or "")
+    if port is None:
+        return c, True
+    if "{port}" in c:
+        return c.replace("{port}", str(int(port))), True
+    if _RE_PORT.search(c):
+        return _RE_PORT.sub(lambda m: f"{m.group(1)}{m.group(2)}{int(port)}", c, count=1), True
+    mot = _premier_mot(c)
+    nom = os.path.basename(mot).lower()
+    if nom.endswith(".ps1") and _script_a_param_port(mot):
+        return f"{c} -Port {int(port)}", True
+    if nom in ("llama-server", "llama-server.exe"):
+        return f"{c} --port {int(port)}", True
+    return c, False
+
+
+def port_de(commande):
+    """Port écrit dans la commande (--port / -Port), ou None."""
+    m = _RE_PORT.search(str(commande or ""))
+    return int(m.group(3)) if m else None
 
 
 def construire(commande, interpreteur="auto", env_conda="", conda=None):

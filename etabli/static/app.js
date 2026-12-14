@@ -174,6 +174,7 @@
     l.appendChild(el("b", null, m.ok ? (m.nom || "modèle local") : "Modèle hors ligne"));
     l.appendChild(el("span", null, m.ok ? `· ${fmtK(m.n_ctx)} de contexte · vision ${m.vision ? "oui" : "non"}` : "· " + m.url));
     c.appendChild(l);
+    c.appendChild(lignePorts());
     const lz = (S.etat && S.etat.lanceur) || {};
     if (m.ok && !lz.lance_ici) return;
     // ---- formulaire de lancement (commande mémorisée)
@@ -183,7 +184,7 @@
     const inp = el("input");
     inp.id = "in-commande"; inp.type = "text"; inp.spellcheck = false; inp.autocomplete = "off";
     inp.value = lz.commande || "";
-    inp.placeholder = "ex. D:\\llama.cpp\\lancer-qwen4.ps1 -Vision   ou   llama-server -m modele.gguf --jinja -c 32768 --port " + (m.url.split(":").pop() || "8083");
+    inp.placeholder = "ex. D:\\llama.cpp\\lancer-qwen4.ps1 -Vision   ou   llama-server -m modele.gguf --jinja -c 32768 --port {port}";
     const ligne2 = el("div", "ligne");
     const sel = el("select");
     sel.id = "in-interpreteur";
@@ -209,6 +210,31 @@
     f.append(lab, inp, ligne2, etat);
     c.appendChild(f);
     majEtatLanceur(m);
+  }
+  function lignePorts() {
+    // port du modèle (pris aussitôt) et port d'Établi (au prochain démarrage)
+    const p = (S.etat && S.etat.ports) || {};
+    const d = el("div", "ligne ports");
+    const champ = (id, val, titre) => {
+      const i = el("input"); i.id = id; i.type = "number"; i.min = 1024; i.max = 65535; i.value = val || ""; i.title = titre;
+      return i;
+    };
+    const pm = champ("in-port-modele", p.modele, "Port sur lequel le modèle (llama-server) écoute");
+    const pe = champ("in-port-etabli", p.etabli, "Port de cette interface (pris au prochain démarrage d'Établi)");
+    const b = el("button", "btn", "Appliquer");
+    b.type = "button";
+    b.addEventListener("click", async () => {
+      try {
+        const r = await post("/api/ports", { port_modele: pm.value, port_etabli: pe.value });
+        await rafraichirEtat();
+        toast(`Modèle attendu sur le port ${r.port_modele}` + (r.port_etabli !== r.port_actuel
+          ? ` · Établi écoutera sur ${r.port_etabli} au prochain démarrage` : ""));
+        carteModele(S.etat.modele);
+      } catch (e) { toast(e.message, true); }
+    });
+    d.append(el("span", null, "Port du modèle"), pm, el("span", null, "· Établi"), pe, b);
+    if (p.actuel && p.etabli && p.actuel !== p.etabli) d.appendChild(el("small", null, `(actuellement ${p.actuel})`));
+    return d;
   }
   function majEtatLanceur(m) {
     const lz = (S.etat && S.etat.lanceur) || {};
@@ -240,6 +266,7 @@
                                                                env_conda: $("#in-conda").value });
       majEtatLanceur(S.etat.modele);
       toast("Commande lancée dans une console réduite");
+      if (r.avertissement) toast(r.avertissement, true);
     } catch (e) { toast(e.message, true); }
   }
   async function lancerMemorise() {
@@ -249,6 +276,7 @@
       const r = await post("/api/lancer-modele", { commande: lz.commande, interpreteur: lz.interpreteur, env_conda: lz.env_conda });
       Object.assign(S.etat.lanceur, r);
       toast("Démarrage du modèle…");
+      if (r.avertissement) toast(r.avertissement, true);
     } catch (e) { toast(e.message, true); }
   }
   async function arreterModele() {

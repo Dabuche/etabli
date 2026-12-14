@@ -23,6 +23,13 @@ nuit). Chaque geste de l'IA y laisse une trace visible, et vous visez chaque
 3. Une fenêtre d'application s'ouvre (Edge ou Chrome en mode `--app`). Choisissez le
    dossier et les droits, puis cliquez sur « Ouvrir l'atelier ».
 
+**Ports** : sous la commande, *Port du modèle* et *Établi* choisissent où le modèle écoute
+(8083 par défaut) et où l'interface d'Établi écoute (8787). Le port du modèle est pris aussitôt
+et mis dans la commande au lancement : `{port}` y est remplacé, sinon la valeur de `--port` /
+`-Port`, sinon `-Port` est ajouté à un script `.ps1` qui déclare ce paramètre (comme
+`lancer-qwen4.ps1`) et `--port` à `llama-server`. Le port d'Établi sert au prochain démarrage
+(s'il est pris, Établi essaie les suivants). Les deux sont retenus dans `config\etabli.json`.
+
 Python 3.10 ou plus récent suffit : **aucune dépendance obligatoire**. Les modules
 `sympy`, `numpy`, `scipy` et `matplotlib` activent le calcul (onglet Atelier), `pymupdf` ou `pypdf` les PDF,
 et `Pillow` la réduction des images.

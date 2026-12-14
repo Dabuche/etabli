@@ -59,6 +59,9 @@ def valider(cfg):
     p = cfg["interface"]["port"]
     if not isinstance(p, int) or not 1024 <= p <= 65535:
         raise ValueError("interface.port : entier entre 1024 et 65535")
+    pm = urlsplit(str(cfg["serveur"]["url"])).port
+    if pm is not None and pm == p:
+        raise ValueError("le modèle et Établi ne peuvent pas écouter sur le même port")
     if cfg["niveau"] not in NIVEAUX_MEMORISABLES:
         cfg["niveau"] = "prudent"
     if not isinstance(cfg["recents"], list):
@@ -105,6 +108,8 @@ def sauver_preferences(racine, cfg):
     data["poste"] = cfg["poste"]
     data["niveau"] = cfg["niveau"] if cfg["niveau"] in NIVEAUX_MEMORISABLES else "prudent"
     data.setdefault("interface", {})["theme"] = cfg["interface"]["theme"]
+    data["interface"]["port"] = cfg["interface"]["port"]
+    data.setdefault("serveur", {})["url"] = cfg["serveur"]["url"]
     data["recents"] = [r for r in cfg["recents"] if isinstance(r, dict)][:8]
     data["perimetres"] = cfg.get("perimetres", {})
     if not data["perimetres"]:

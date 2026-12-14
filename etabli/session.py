@@ -220,10 +220,40 @@ class Atelier:
             raise ValueError("Windows a refusé (le serveur tourne-t-il sous un autre compte ou en administrateur ?)")
         return diag_mod.etat_processus(pid)
 
+    def changer_ports(self, port_modele=None, port_etabli=None):
+        """Port du serveur du modèle (aussitôt) et port d'Établi (au prochain démarrage)."""
+        def lire(v, nom):
+            try:
+                v = int(v)
+            except (TypeError, ValueError):
+                raise ValueError(f"{nom} : un nombre entre 1024 et 65535") from None
+            if not 1024 <= v <= 65535:
+                raise ValueError(f"{nom} : un nombre entre 1024 et 65535")
+            return v
+        pm = lire(port_modele, "port du modèle") if port_modele not in (None, "") else self.port_modele()
+        pe = lire(port_etabli, "port d'Établi") if port_etabli not in (None, "") else self.config["interface"]["port"]
+        if pm == pe:
+            raise ValueError("le modèle et Établi ne peuvent pas écouter sur le même port")
+        if self.lanceur.public()["lance_ici"] and pm != self.port_modele():
+            raise ValueError("arrêtez d'abord le modèle lancé par Établi")
+        if pm != self.port_modele():
+            self.config["serveur"]["url"] = f"http://127.0.0.1:{pm}"
+            self.client.base_url = self.config["serveur"]["url"]
+            self.sonder()
+        self.config["interface"]["port"] = pe
+        return {"port_modele": pm, "port_etabli": pe}
+
     def lancer_modele(self, commande, interpreteur="auto", env_conda=""):
-        self.lanceur.demarrer(commande, interpreteur, env_conda)
-        self.config["lanceur"] = {"commande": str(commande).strip(), "interpreteur": interpreteur,
+        """Lance la commande avec le port choisi. Renvoie un avertissement si la commande ne
+        permet pas de savoir où le modèle écoutera."""
+        from .lanceur import avec_port
+        tapee = str(commande or "").strip()
+        reelle, ok = avec_port(tapee, self.port_modele())
+        self.lanceur.demarrer(reelle, interpreteur, env_conda)
+        self.config["lanceur"] = {"commande": tapee, "interpreteur": interpreteur,
                                   "env_conda": str(env_conda or "").strip()}
+        return None if ok else (f"port non précisé dans la commande : Établi attend le modèle sur le port "
+                                f"{self.port_modele()} (ajoutez --port {{port}} ou -Port {{port}})")
 
     def _caps_public(self):
         c = self.caps
@@ -1161,6 +1191,7 @@ class Atelier:
             "lanceur": {**self.config["lanceur"], **self.lanceur.public()},
             "nouveau_pc": self.nouveau_pc,
             "python": self.python,
+            "ports": {"modele": self.port_modele(), "etabli": self.config["interface"]["port"]},
             "memoire": {"active": self.memoire.active, "injectee": bool(self._mem_texte)},
         }
 

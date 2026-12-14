@@ -177,6 +177,7 @@ class Handler(BaseHTTPRequestHandler):
                 e["recents"] = at.config["recents"]
                 e["theme"] = at.config["interface"]["theme"]
                 e["propose"] = getattr(self.server, "dossier_propose", None)
+                e["ports"]["actuel"] = self.server.server_address[1]
                 return self._json(e)
             if url.path == "/api/arbre":
                 return self._json(at.arbre((q.get("rel") or [""])[0]))
@@ -340,10 +341,15 @@ class Handler(BaseHTTPRequestHandler):
                 at.oublier()
                 return self._json({"ok": True})
             if route == "/api/lancer-modele":
-                at.lancer_modele(d.get("commande"), d.get("interpreteur") or "auto",
-                                 d.get("env_conda") or "")
+                avert = at.lancer_modele(d.get("commande"), d.get("interpreteur") or "auto",
+                                         d.get("env_conda") or "")
                 self._preferences()
-                return self._json(at.lanceur.public())
+                return self._json({**at.lanceur.public(), "avertissement": avert})
+            if route == "/api/ports":
+                r = at.changer_ports(d.get("port_modele"), d.get("port_etabli"))
+                self._preferences()
+                r["port_actuel"] = self.server.server_address[1]
+                return self._json(r)
             if route == "/api/pleine-vitesse":
                 return self._json(at.pleine_vitesse())
             if route == "/api/arreter-modele":
