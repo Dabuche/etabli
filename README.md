@@ -54,6 +54,23 @@ ni `__pycache__`, et ne remplace jamais un dossier existant. Sur le nouveau PC :
 répertoires de ce PC-là. À vérifier : dans `config\security.json`, le chemin du script
 `ask_claude` (aide externe) est celui de l'ancien PC.
 
+### Le modèle est lent sur ce PC ?
+
+Tapez **`/diagnostic`**. Établi affiche le processeur, la mémoire vive libre, la carte
+graphique, secteur ou batterie, le mode d'alimentation, et pour le serveur du modèle (trouvé
+par son port) sa priorité, le **bridage d'énergie de Windows** et les réglages lus dans sa
+ligne de commande (`-t`, `-ngl`, `--n-cpu-moe`, `-c`…). Survolez la jauge `t/s` du bandeau :
+elle donne la vitesse d'écriture, celle de **lecture** du prompt et la part reprise du cache.
+
+- Lecture lente avec peu de cache repris : c'est le nombre de jetons relus.
+- Lecture et écriture lentes avec un bon cache : c'est la machine ou le lancement. Un script
+  comme `lancer-qwen4.ps1` est réglé pour **un** PC (nombre de fils, couches sur la carte
+  graphique, experts en RAM) : faites-en une copie réglée pour l'autre PC.
+- Windows peut brider (EcoQoS : cœurs lents) un programme dont la console est réduite ou en
+  arrière-plan, surtout en mode d'alimentation « Équilibré » sur un portable. Établi lève ce
+  bridage pour le modèle qu'il lance ; pour un modèle lancé à la main, cliquez **Pleine vitesse**
+  dans `/diagnostic`.
+
 ## Ce qui le rend différent
 
 | | Établi | harnais classiques |

@@ -191,6 +191,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(at.memoire_etat())
             if url.path == "/api/carte":
                 return self._json(at.carte_etat())
+            if url.path == "/api/diagnostic":
+                return self._json(at.diagnostic())
         except ValueError as e:
             return self._erreur(400, str(e))
         return self._envoyer(404, "introuvable")
@@ -336,6 +338,8 @@ class Handler(BaseHTTPRequestHandler):
                                  d.get("env_conda") or "")
                 self._preferences()
                 return self._json(at.lanceur.public())
+            if route == "/api/pleine-vitesse":
+                return self._json(at.pleine_vitesse())
             if route == "/api/arreter-modele":
                 at.lanceur.arreter()
                 return self._json(at.lanceur.public())

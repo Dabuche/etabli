@@ -90,9 +90,10 @@ class Lanceur:
     """Un seul serveur lancé à la fois. `sonder` renvoie les capacités (dict avec « ok »),
     `publier(**etat)` diffuse l'état à l'interface."""
 
-    def __init__(self, sonder, publier, fenetre=True):
+    def __init__(self, sonder, publier, fenetre=True, pret=None):
         self._sonder = sonder
         self._publier = publier
+        self._pret = pret               # appelé quand le modèle lancé ici répond (pleine vitesse)
         self.fenetre = fenetre
         self.proc = None
         self.etat = "inactif"           # inactif | chargement | pret | echec | arrete
@@ -146,6 +147,8 @@ class Lanceur:
             if proc is not self.proc:
                 return
             if self._sonder().get("ok"):
+                if self._pret is not None:
+                    self._pret()
                 return self._changer("pret", f"prêt en {time.time() - t0:.0f} s")
             if proc.poll() is not None:
                 return self._changer("echec", "la console s'est fermée avant que le modèle réponde "

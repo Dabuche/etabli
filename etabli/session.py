@@ -114,9 +114,14 @@ class _FluxClient:
             kw["max_tokens"] = max(1024, min(int(kw["max_tokens"]), int(self._place())))
         t0 = time.time()
         reply = self._c.chat(messages, **kw)
+        tm = reply.timings or {}
         bus.publish("reponse", texte=reply.content or "", pensee=reply.reasoning or "",
                     outils=len(reply.tool_calls or []),
                     tok_s=round(reply.tok_per_s or 0, 1),
+                    # vitesse de lecture du prompt et part relue / reprise du cache (llama.cpp)
+                    lecture_s=round(float(tm.get("prompt_per_second") or 0), 1),
+                    relus=int(tm.get("prompt_n") or 0),
+                    en_cache=int(tm.get("cache_n") or 0),
                     jetons=int((reply.usage or {}).get("completion_tokens") or 0),
                     duree=round(time.time() - t0, 2))
         if self._apres is not None:
@@ -155,7 +160,8 @@ class Atelier:
         self._role = None
         self._forcer = threading.local()
         self.lanceur = Lanceur(lambda: self.sonder(),
-                               lambda **e: self.bus.publish("lanceur", durable=False, **e))
+                               lambda **e: self.bus.publish("lanceur", durable=False, **e),
+                               pret=self._modele_pret)
         # mémoire de projet (state/memoire/) : une session = un identifiant ; le texte
         # injecté est figé pour la session (le cache du modèle reste valable)
         self.memoire = memoire_mod.Memoire(self.etat_dir, config["memoire"])
@@ -183,6 +189,33 @@ class Atelier:
             self.ctx.n_ctx = int(self.caps["n_ctx"])
         self.bus.publish("modele", durable=False, **self._caps_public())
         return self.caps
+
+    def _modele_pret(self):
+        """Modèle lancé par Établi et prêt : pas de bridage d'énergie (console réduite)."""
+        try:
+            self.pleine_vitesse()
+        except Exception:  # noqa: BLE001  (au mieux : jamais bloquant)
+            pass
+
+    def port_modele(self):
+        from urllib.parse import urlsplit
+        return urlsplit(self.config["serveur"]["url"]).port or 80
+
+    def diagnostic(self):
+        from . import diagnostic as diag_mod
+        r = diag_mod.rapport(self.port_modele())
+        r["modele"] = self._caps_public()
+        return r
+
+    def pleine_vitesse(self):
+        """Lève le bridage d'énergie de Windows sur le serveur du modèle (processus de l'utilisateur)."""
+        from . import diagnostic as diag_mod
+        pid = diag_mod.pid_du_port(self.port_modele())
+        if not pid:
+            raise ValueError("aucun serveur de modèle n'écoute sur ce port")
+        if not diag_mod.debrider(pid):
+            raise ValueError("Windows a refusé (le serveur tourne-t-il sous un autre compte ou en administrateur ?)")
+        return diag_mod.etat_processus(pid)
 
     def lancer_modele(self, commande, interpreteur="auto", env_conda=""):
         self.lanceur.demarrer(commande, interpreteur, env_conda)

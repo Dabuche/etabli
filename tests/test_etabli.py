@@ -357,6 +357,14 @@ class TestLanceur(unittest.TestCase):
         self.assertTrue(at.caps["ok"])
         self.assertEqual(at.config["lanceur"]["interpreteur"], "cmd")
         self.assertTrue(at.etat()["lanceur"]["lance_ici"])
+        if sys.platform == "win32":                               # prêt => bridage de Windows levé
+            from etabli import diagnostic
+            pid = diagnostic.pid_du_port(port)
+            self.assertIsNotNone(pid)
+            self.assertTrue(diagnostic.etat_processus(pid)["bridage"].startswith("levé"))
+            d = at.diagnostic()
+            self.assertEqual(d["serveur"]["pid"], pid)
+            self.assertIn("--port", d["serveur"]["commande"])
         with self.assertRaises(ValueError):                       # pas de double lancement
             at.lancer_modele("autre", "cmd")
         at.lanceur.arreter()
@@ -364,6 +372,19 @@ class TestLanceur(unittest.TestCase):
         self.assertFalse(at.caps["ok"])
         with self.assertRaises(ValueError):                       # rien d'autre à arrêter
             at.lanceur.arreter()
+
+    def test_diagnostic_lit_les_reglages(self):
+        from etabli import diagnostic
+        r = diagnostic._resumer_commande('llama-server.exe -m "D:\\m.gguf" -ngl 99 --n-cpu-moe 40 -c 65500 -t 12 -ub 1024 --cache-type-k q8_0')
+        self.assertEqual(r["fils (-t)"], "12")
+        self.assertEqual(r["couches GPU (-ngl)"], "99")
+        self.assertEqual(r["experts en RAM (--n-cpu-moe)"], "40")
+        self.assertEqual(r["contexte (-c)"], "65500")
+        self.assertEqual(r["cache KV"], "q8_0")
+        rap = diagnostic.rapport(1)                                 # port sans serveur
+        self.assertIsNone(rap["serveur"]["pid"])
+        self.assertTrue(any("Aucun serveur" in c for c in rap["conseils"]))
+        self.assertGreater(rap["machine"]["processeurs_logiques"], 0)
 
     def test_deja_en_ligne_ne_relance_rien(self):
         at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())

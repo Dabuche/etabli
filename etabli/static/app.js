@@ -927,11 +927,20 @@
   }
 
   // ------------------------------------------------------------ pouls (tok/s)
-  function pouls(v) {
+  function pouls(v, ev) {
     if (!v) return;
     S.vitesses.push(v);
     if (S.vitesses.length > 24) S.vitesses.shift();
     $("#vitesse").textContent = v.toFixed(1).replace(".", ",") + " t/s";
+    if (ev) {
+      // lecture du prompt : vitesse, jetons relus et jetons repris du cache (llama.cpp « timings »)
+      const total = (ev.relus || 0) + (ev.en_cache || 0);
+      S.lecture = { s: ev.lecture_s || 0, relus: ev.relus || 0, cache: ev.en_cache || 0,
+                    pct: total ? Math.round(100 * (ev.en_cache || 0) / total) : null };
+      const l = S.lecture;
+      $("#pouls").title = `Écriture ${v.toFixed(1)} jetons/s`
+        + (l.s ? ` · lecture ${l.s.toFixed(0)} jetons/s (${l.relus} relus` + (l.pct !== null ? `, ${l.pct} % repris du cache)` : ")") : "");
+    }
     const g = $("#spark");
     g.textContent = "";
     const max = Math.max(...S.vitesses, 1);
@@ -967,7 +976,7 @@
         s.pensee = ev.pensee || "";
         if (!s.texte && !s.pensee) { s.el.remove(); } else rendreSegment(s, true);
         S.segment = null;
-        if (ev.tok_s) pouls(ev.tok_s);
+        if (ev.tok_s) pouls(ev.tok_s, ev);
         break;
       }
       case "outil": annotation(ev); break;
@@ -1058,6 +1067,7 @@
       try { await post("/api/reessayer"); } catch (e) { toast(e.message, true); } } },
     { n: "status", a: "", d: "modèle, dossier, droits, poste, garde, contexte, vitesse", f: statut },
     { n: "context", a: "", d: "occupation détaillée du contexte du modèle", f: statut },
+    { n: "diagnostic", a: "", d: "pourquoi le modèle est lent : machine, serveur, bridage de Windows, cache", f: diagnostic },
     ...POSTE_IDS.map((p, k) => ({ n: p, a: "[demande]", d: `onglet ${["Atelier", "Code", "Rédaction", "Analyse", "Pensée"][k]} (Alt+${k + 1}), puis envoie la demande éventuelle`,
                                   f: async (x) => { await choisirPoste(p); if (x) { saisie.value = x; envoyer(); } } })),
     { n: "niveau", a: "lecture|prudent|equilibre|auto|oublier", d: "niveau de garde ; « oublier » efface les visas pour la session", f: async (x) => {
@@ -1203,10 +1213,49 @@
        ["Garde", (e.niveaux.find((n) => n.id === e.niveau) || {}).nom || e.niveau],
        ["Contexte", `${fmtK(j.prompt_tokens)} / ${fmtK(j.n_ctx)} jetons (${Math.round(j.used_pct || 0)} %) · consignes ${fmtK((j.prompt_tokens || 0) - (j.history_tokens || 0) - (j.tool_tokens || 0))} · conversation ${fmtK(j.history_tokens)} · outils ${fmtK(j.tool_tokens)} · fichiers ${fmtK(j.file_tokens)}`],
        ["Réserve / marge", `${fmtK(j.reserve)} réservés à la réponse · ${fmtK(j.free)} libres · ${j.compressions || 0} compression(s)`],
-       ["Vitesse", v],
+       ["Vitesse", v + (S.lecture && S.lecture.s ? ` (écriture) · lecture ${S.lecture.s.toFixed(0)} jetons/s, ${S.lecture.relus} relus`
+         + (S.lecture.pct !== null ? `, ${S.lecture.pct} % repris du cache` : "") : "")],
        ["Modifications", `${(e.changements || []).length} (dont ${(e.changements || []).filter((c) => c.annule).length} restaurée(s))`]]
         .forEach(([k, val]) => { g.appendChild(el("b", null, k)); g.appendChild(el("span", null, val)); });
       S.feuillet = null;
+    } catch (err) { toast(err.message, true); }
+  }
+  async function diagnostic() {
+    toast("Diagnostic en cours…");
+    try {
+      const r = await get("/api/diagnostic");
+      const m = r.machine || {}, sv = r.serveur || {}, l = S.lecture;
+      const page = nouveauFeuilletIA();
+      const md = page.appendChild(el("div", "md"));
+      md.appendChild(el("h3", null, "Diagnostic de vitesse"));
+      const g = md.appendChild(el("div", "aide-commandes"));
+      const gpu = (m.gpu || []).map((c) => `${c.nom} · ${c.vram_utilisee_mo}/${c.vram_mo} Mo · charge ${c.charge_pct} % · ${c.etat}`).join(" ; ") || "aucune carte NVIDIA détectée";
+      const regl = Object.entries(sv.reglages || {}).map(([k, v]) => `${k} ${v}`).join(" · ");
+      [["PC", m.nom || "—"],
+       ["Processeur", `${m.processeur} · ${m.processeurs_logiques} processeurs logiques`],
+       ["Mémoire vive", `${m.ram_go} Go · ${m.ram_libre_go} Go libres`],
+       ["Carte graphique", gpu],
+       ["Alimentation", `${m.secteur === false ? "BATTERIE" : m.secteur ? "secteur" : "?"} · mode « ${m.alimentation || "?"} »`],
+       ["Serveur du modèle", sv.pid ? `processus ${sv.pid} · priorité ${sv.priorite || "?"} · ${sv.bridage}` : "aucun sur ce port"],
+       ["Réglages lus", regl || "—"],
+       ["Dernier tour", S.vitesses.length ? `écriture ${S.vitesses[S.vitesses.length - 1].toFixed(1)} jetons/s`
+         + (l && l.s ? ` · lecture ${l.s.toFixed(0)} jetons/s, ${l.relus} relus` + (l.pct !== null ? `, ${l.pct} % repris du cache` : "") : "") : "pas encore de tour"]]
+        .forEach(([k, val]) => { g.appendChild(el("b", null, k)); g.appendChild(el("span", null, val)); });
+      const ul = md.appendChild(el("ul"));
+      (r.conseils && r.conseils.length ? r.conseils : ["Rien d'anormal vu d'ici. Comparez ces chiffres avec ceux de l'autre PC."])
+        .forEach((c) => ul.appendChild(el("li", null, c)));
+      if (sv.pid) {
+        const b = md.appendChild(el("button", "btn-entete", "⚡ Pleine vitesse"));
+        b.title = "Demande à Windows de ne jamais brider le serveur du modèle (EcoQoS)";
+        b.addEventListener("click", async () => {
+          try { const e = await post("/api/pleine-vitesse"); toast("Serveur du modèle : " + e.bridage); }
+          catch (err) { toast(err.message, true); }
+        });
+      }
+      md.appendChild(el("p", "explique", "Lecture lente avec peu de cache repris : c'est le nombre de jetons relus. "
+        + "Lecture et écriture lentes avec un bon cache : c'est la machine ou les réglages de lancement (fils -t, couches sur la carte graphique, experts en RAM)."));
+      S.feuillet = null;
+      defiler(true);
     } catch (err) { toast(err.message, true); }
   }
   async function compacter(consigne) {
