@@ -172,6 +172,34 @@ def etat_processus(pid):
     return out
 
 
+def executable(pid):
+    """Chemin complet du programme qui tourne (quel llama-server.exe, dans quel env conda)."""
+    if sys.platform != "win32" or not pid:
+        return ""
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    h = _ouvrir(pid, _PROCESS_QUERY_LIMITED_INFORMATION)
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        n = ctypes.c_ulong(len(buf))
+        k32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p,
+                                                   ctypes.POINTER(ctypes.c_ulong)]
+        return buf.value if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ""
+    finally:
+        k32.CloseHandle(h)
+
+
+def _cuda_a_cote(exe):
+    """Le dossier du llama-server contient-il les bibliothèques CUDA (version carte graphique) ?"""
+    try:
+        noms = [n.lower() for n in os.listdir(os.path.dirname(exe))]
+    except OSError:
+        return None
+    return any(n.startswith(("ggml-cuda", "cublas", "cudart")) for n in noms)
+
+
 def ligne_de_commande(pid):
     if sys.platform != "win32" or not pid:
         return ""
@@ -222,6 +250,7 @@ def rapport(port, derniere_vitesse=None):
     pid = pid_du_port(port)
     proc = etat_processus(pid) if pid else {"pid": None}
     cmd = ligne_de_commande(pid) if pid else ""
+    exe = executable(pid) if pid else ""
     conseils = []
     secteur = _secteur()
     if secteur is False:
@@ -235,6 +264,10 @@ def rapport(port, derniere_vitesse=None):
         conseils.append("Windows peut brider le serveur quand sa console est réduite ou en arrière-plan : "
                         "cliquez « Pleine vitesse » (Établi le fait seul pour un modèle qu'il lance).")
     reg = _resumer_commande(cmd)
+    cuda = _cuda_a_cote(exe) if exe else None
+    if cuda is False:
+        conseils.append(f"{exe} n'a pas de bibliothèques CUDA à côté de lui : c'est sans doute une version "
+                        "processeur seul (environnement conda ou dossier différent de d'habitude ?).")
     n = os.cpu_count() or 0
     try:
         fils = int(reg.get("fils (-t)", "0"))
@@ -255,6 +288,6 @@ def rapport(port, derniere_vitesse=None):
         "machine": {"nom": (os.environ.get("COMPUTERNAME") or "").upper(), "processeur": _processeur(),
                     "processeurs_logiques": n, "ram_go": totale, "ram_libre_go": dispo,
                     "secteur": secteur, "alimentation": mode, "gpu": _cartes_graphiques()},
-        "serveur": {**proc, "reglages": reg, "commande": cmd[:1500]},
+        "serveur": {**proc, "reglages": reg, "commande": cmd[:1500], "executable": exe, "cuda": cuda},
         "conseils": conseils,
     }

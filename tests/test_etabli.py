@@ -365,6 +365,7 @@ class TestLanceur(unittest.TestCase):
             d = at.diagnostic()
             self.assertEqual(d["serveur"]["pid"], pid)
             self.assertIn("--port", d["serveur"]["commande"])
+            self.assertTrue(d["serveur"]["executable"].lower().endswith("python.exe"))   # le faux modèle
         with self.assertRaises(ValueError):                       # pas de double lancement
             at.lancer_modele("autre", "cmd")
         at.lanceur.arreter()

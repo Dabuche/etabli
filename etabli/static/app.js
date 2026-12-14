@@ -1311,6 +1311,7 @@
        ["Carte graphique", gpu],
        ["Alimentation", `${m.secteur === false ? "BATTERIE" : m.secteur ? "secteur" : "?"} · mode « ${m.alimentation || "?"} »`],
        ["Serveur du modèle", sv.pid ? `processus ${sv.pid} · priorité ${sv.priorite || "?"} · ${sv.bridage}` : "aucun sur ce port"],
+       ["Programme", sv.executable ? sv.executable + (sv.cuda === false ? " · SANS CUDA (processeur seul ?)" : sv.cuda ? " · CUDA" : "") : "—"],
        ["Réglages lus", regl || "—"],
        ["Dernier tour", S.vitesses.length ? `écriture ${S.vitesses[S.vitesses.length - 1].toFixed(1)} jetons/s`
          + (l && l.s ? ` · lecture ${l.s.toFixed(0)} jetons/s, ${l.relus} relus` + (l.pct !== null ? `, ${l.pct} % repris du cache` : "") : "") : "pas encore de tour"]]
