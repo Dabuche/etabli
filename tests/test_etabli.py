@@ -939,3 +939,80 @@ class TestCarte(unittest.TestCase):
         at._carte_dispo = None
         self.assertNotIn("carte", at._outils_permis())
 
+
+
+# ====================================================================== nouveau PC
+class TestNouveauPC(unittest.TestCase):
+    """Un dossier d'Établi copié sur un autre PC repart d'une page blanche."""
+
+    def setUp(self):
+        from etabli import nouveau_pc
+        self.np = nouveau_pc
+        self._ident = nouveau_pc.identite
+        self.rac = os.path.join(TMP, "pc_" + uuid.uuid4().hex[:6])
+        self.etat = os.path.join(self.rac, "state")
+        os.makedirs(os.path.join(self.rac, "config"))
+        os.makedirs(os.path.join(self.etat, "memoire", "projet_x"))
+        with open(os.path.join(self.etat, "memoire", "projet_x", "etat.md"), "w", encoding="utf-8") as f:
+            f.write("fiche de l'ancien PC")
+        with open(os.path.join(self.rac, "config", "etabli.json"), "w", encoding="utf-8") as f:
+            json.dump({"poste": "code", "recents": [{"dossier": "D:\\a", "droits": "rw"}],
+                       "perimetres": {"d:\\a": {"x": "rw"}}, "lanceur": {"commande": "D:\\l.ps1"},
+                       "carte": {"active": True, "racines": ["D:/"]}, "interface": {"theme": "nuit"}}, f)
+
+    def tearDown(self):
+        self.np.identite = self._ident
+
+    def _pc(self, guid, nom):
+        self.np.identite = lambda: {"id": guid, "nom": nom}
+
+    def test_meme_pc_rien_ne_bouge(self):
+        self._pc("g1", "PC-A")
+        self.assertIsNone(self.np.verifier(self.rac, self.etat))      # premier démarrage : marqué
+        self.assertIsNone(self.np.verifier(self.rac, self.etat))
+        self.assertTrue(os.path.isfile(os.path.join(self.etat, "memoire", "projet_x", "etat.md")))
+
+    def test_autre_pc_page_blanche(self):
+        self._pc("g1", "PC-A")
+        self.np.verifier(self.rac, self.etat)
+        self._pc("g2", "PC-B")
+        r = self.np.verifier(self.rac, self.etat)
+        self.assertEqual(r["ancien_pc"], "PC-A")
+        # rien n'est effacé : l'ancien état est déplacé à côté
+        self.assertTrue(os.path.isfile(os.path.join(r["archive"], "memoire", "projet_x", "etat.md")))
+        self.assertFalse(os.path.exists(os.path.join(self.etat, "memoire")))
+        self.assertTrue(os.path.isfile(r["config_archivee"]))
+        cfg = config_mod.charger(self.rac)
+        self.assertEqual(cfg["recents"], [])
+        self.assertEqual(cfg["perimetres"], {})
+        self.assertEqual(cfg["carte"]["racines"], [])
+        self.assertEqual(cfg["lanceur"]["commande"], "")
+        self.assertEqual((cfg["poste"], cfg["interface"]["theme"]), ("code", "nuit"))   # préférences gardées
+        self.assertIsNone(self.np.verifier(self.rac, self.etat))                        # une seule fois
+
+    def test_pc_renomme_garde_tout(self):
+        self._pc("g1", "PC-A")
+        self.np.verifier(self.rac, self.etat)
+        from etabli.carte import Carte
+        c = Carte(self.etat, self.rac, {"active": True, "racines": []})
+        c.adopter()                                                    # carte au nom de ce PC
+        self._pc("g1", "PC-A2")
+        self.assertIsNone(self.np.verifier(self.rac, self.etat))
+        self.assertEqual(c.machine(), "PC-A2")
+        self.assertTrue(os.path.isfile(os.path.join(self.etat, "memoire", "projet_x", "etat.md")))
+
+    def test_etat_ancien_sans_marque_venu_d_ailleurs(self):
+        """Copie faite avant machine.json : la carte porte le nom de l'autre PC."""
+        import sqlite3
+        con = sqlite3.connect(os.path.join(self.etat, "carte.db"))
+        con.execute("CREATE TABLE meta (cle TEXT PRIMARY KEY, valeur TEXT)")
+        con.execute("INSERT INTO meta VALUES ('machine', 'PC-A')")
+        con.commit(); con.close()
+        self._pc("g2", "PC-B")
+        r = self.np.verifier(self.rac, self.etat)
+        self.assertEqual(r["ancien_pc"], "PC-A")
+        self.assertFalse(os.path.exists(os.path.join(self.etat, "carte.db")))
+
+    def test_identite_reelle(self):
+        i = self._ident()
+        self.assertTrue(i["id"] and i["nom"])

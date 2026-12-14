@@ -159,6 +159,7 @@ class Atelier:
         self._appel_courant = threading.local()
         self._role = None
         self._forcer = threading.local()
+        self.nouveau_pc = None                           # compte rendu de etabli.nouveau_pc (au démarrage)
         self.lanceur = Lanceur(lambda: self.sonder(),
                                lambda **e: self.bus.publish("lanceur", durable=False, **e),
                                pret=self._modele_pret)
@@ -1108,6 +1109,7 @@ class Atelier:
             "pieces": [_piece_publique(p) for p in self.pieces.values()],
             "attentes": list(self._attentes.keys()),
             "lanceur": {**self.config["lanceur"], **self.lanceur.public()},
+            "nouveau_pc": self.nouveau_pc,
             "memoire": {"active": self.memoire.active, "injectee": bool(self._mem_texte)},
         }
 

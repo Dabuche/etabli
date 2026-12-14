@@ -34,7 +34,7 @@ if exist "%DEST%" (
 
 echo  Copie de %SOURCE%
 echo       vers %DEST%
-robocopy "%SOURCE%" "%DEST%" /E /XD "%SOURCE%\state" "%SOURCE%\.venv" __pycache__ /XF "%SOURCE%\config\etabli.json" *.pyc /NFL /NDL /NJH /NJS /NP /R:0 /W:0
+robocopy "%SOURCE%" "%DEST%" /E /XD "%SOURCE%\state" "%SOURCE%\.venv" __pycache__ state.ancien-* /XF "%SOURCE%\config\etabli.json" etabli.ancien-*.json *.pyc /NFL /NDL /NJH /NJS /NP /R:0 /W:0
 if errorlevel 8 (
   echo.
   echo  La copie a echoue ^(voir ci-dessus^).

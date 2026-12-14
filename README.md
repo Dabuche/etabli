@@ -45,9 +45,19 @@ avec `pip install --user`. Installez donc dans `.venv` (ou dans le Python princi
 
 ### Installer sur un autre PC
 
-Ne copiez pas le dossier tel quel : `state\` (journal, sauvegardes, mémoire, carte) et
-`config\etabli.json` (dossiers récents, droits, commande du modèle, répertoires de la carte)
-décrivent **ce** PC. Double-cliquez sur **`PREPARER-COPIE.bat`** : il crée une copie propre
+`state\` (journal, sauvegardes, mémoire, carte) et `config\etabli.json` (dossiers récents,
+droits, commande du modèle, répertoires de la carte) décrivent **ce** PC.
+
+- **Avec git** (le plus simple) : `git clone` du dépôt. `state\` et `config\etabli.json` ne sont
+  pas dans git : le clone part d'une page blanche.
+- **Dossier copié tel quel** (clé USB, zip) : au premier démarrage, Établi voit qu'il n'est
+  plus sur le même PC (identifiant Windows inscrit dans `state\machine.json`). Il **déplace**
+  `state\` vers `state.ancien-<PC>-<date>\` (rien n'est effacé), garde une copie de la config
+  dans `config\etabli.ancien-<PC>.json` et retire de la config ce qui décrit l'ancien PC
+  (dossiers récents, droits par fichier, répertoires de la carte, commande du modèle). Le
+  thème, l'onglet et le niveau de garde sont gardés. L'accueil le signale ; la carte et la
+  mémoire repartent de zéro. Un PC simplement renommé n'est pas un nouveau PC.
+- **Copie propre à la main** : double-cliquez sur **`PREPARER-COPIE.bat`** : il crée une copie propre
 (`harnais-copie` à côté, ou `PREPARER-COPIE.bat E:\etabli`), sans ces fichiers, ni `.venv`,
 ni `__pycache__`, et ne remplace jamais un dossier existant. Sur le nouveau PC :
 `INSTALLER.bat`, puis `START.bat` (réglages par défaut), puis `/carte` pour choisir les

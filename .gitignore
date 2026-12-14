@@ -12,3 +12,5 @@ __pycache__/
 # Fichiers temporaires des tests
 _tmp_tests/
 *.tmp
+state.ancien-*/
+config/etabli.ancien-*.json

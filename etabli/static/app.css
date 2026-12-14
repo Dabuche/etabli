@@ -617,3 +617,6 @@ kbd {
 .memoire .carte-nombre { width: 80px; }
 .carte-alerte { border: 1px solid var(--vermillon); border-radius: var(--r); padding: 6px 12px; margin: 8px 0; background: var(--fond-2); }
 
+
+.avis-pc { margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--laiton); border-left-width: 3px; border-radius: var(--r);
+  background: var(--papier); font-size: 13px; color: var(--encre-2); }

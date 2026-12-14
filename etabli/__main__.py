@@ -43,12 +43,25 @@ def _ouvrir_fenetre(url, mode):
     return webbrowser.open(url)
 
 
+def _verifier_pc():
+    """Dossier d'Établi copié d'un autre PC : page blanche (ancien état archivé, jamais effacé)."""
+    from etabli import nouveau_pc
+    etat = os.environ.get("ETABLI_ETAT") or os.path.join(RACINE, "state")
+    r = nouveau_pc.verifier(RACINE, etat)
+    if r:
+        print(f"\n   Nouveau PC : l'état de {r['ancien_pc']} (carte, mémoire, journal) est archivé"
+              + (f" dans {r['archive']}" if r["archive"] else "") + ".\n   Établi repart d'une page blanche.")
+    return r
+
+
 def servir(args):
+    nouveau = _verifier_pc()
     cfg = config_mod.charger(RACINE)
     if args.modele:
         cfg["serveur"]["url"] = args.modele
         config_mod.valider(cfg)
     atelier = Atelier(RACINE, cfg)
+    atelier.nouveau_pc = nouveau
     atelier.sonder()
     propose = os.path.realpath(args.dossier) if args.dossier and os.path.isdir(args.dossier) else None
     srv = demarrer(atelier, RACINE, args.port or cfg["interface"]["port"], propose)
@@ -84,6 +97,7 @@ def carte(args):
     """Carte des fichiers sans interface : import du plugin, scan (planifiable), définitions, stats."""
     from etabli.carte import Carte
     from noyau.llm import LlamaClient
+    _verifier_pc()
     cfg = config_mod.charger(RACINE)
     etat = os.environ.get("ETABLI_ETAT") or os.path.join(RACINE, "state")
     c = Carte(etat, RACINE, cfg["carte"])
