@@ -794,7 +794,11 @@
       const c = el("div", "crayon");
       d.appendChild(s); d.appendChild(c);
       seg.el.prepend(d);
-      seg.brouillon = { d, s, c };
+      seg.brouillon = { d, s, c, coller: true };
+      // le cadre ne suit le texte que si l'on est en bas : remonter pour lire n'est plus annulé
+      c.addEventListener("scroll", () => {
+        seg.brouillon.coller = c.scrollHeight - c.scrollTop - c.clientHeight < 24;
+      });
     }
     return seg.brouillon;
   }
@@ -806,7 +810,7 @@
       const mots = seg.pensee.trim().split(/\s+/).length;
       b.s.textContent = `Brouillon · ${mots} mot${mots > 1 ? "s" : ""}`;
       if (seg.texte || final) { b.d.open = document.body.dataset.brouillon === "full"; b.d.classList.remove("vivant"); }
-      else b.c.scrollTop = b.c.scrollHeight;
+      else if (b.coller) b.c.scrollTop = b.c.scrollHeight;
     }
     if (seg.texte) {
       if (!seg.md) { seg.md = el("div", "md"); seg.el.appendChild(seg.md); }
@@ -1346,10 +1350,44 @@
   }
   $("#btn-envoyer").addEventListener("click", envoyer);
   $("#btn-arret").addEventListener("click", arreter);
+  // ------------------------------------------------------------ historique (flèches haut / bas)
+  // gardé par le serveur (state/historique.json) : survit à la fermeture et au changement de port
+  const H = { liste: [], i: null, brouillon: "" };
+  get("/api/historique").then((r) => { H.liste = r.historique || []; }).catch(() => {});
+  function retenir(texte) {
+    H.i = null;
+    if (!texte.trim()) return;
+    H.liste = H.liste.filter((x) => x !== texte).concat([texte]);
+    post("/api/historique", { texte }).catch(() => {});
+  }
+  function rappeler(sens) {
+    if (!H.liste.length) return false;
+    if (H.i === null) { if (sens > 0) return false; H.brouillon = saisie.value; H.i = H.liste.length; }
+    const j = H.i + sens;
+    if (j < 0) return true;                                   // déjà au plus ancien
+    H.i = j;
+    if (j >= H.liste.length) { H.i = null; saisie.value = H.brouillon; }
+    else saisie.value = H.liste[j];
+    ajuster();
+    const fin = sens < 0 ? (saisie.value.indexOf("\n") < 0 ? saisie.value.length : saisie.value.indexOf("\n")) : saisie.value.length;
+    saisie.setSelectionRange(fin, fin);
+    return true;
+  }
+  saisie.addEventListener("keydown", (ev) => {
+    if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
+    if (!$("#suggestions").hidden || ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    const v = saisie.value, debut = saisie.selectionStart, fin = saisie.selectionEnd;
+    if (debut !== fin) return;
+    // seulement depuis la première ligne (haut) ou la dernière (bas) : sinon on se déplace dans le texte
+    if (ev.key === "ArrowUp" && v.lastIndexOf("\n", debut - 1) < 0) { if (rappeler(-1)) ev.preventDefault(); }
+    else if (ev.key === "ArrowDown" && v.indexOf("\n", debut) < 0 && H.i !== null) { if (rappeler(+1)) ev.preventDefault(); }
+  });
+
   async function envoyer() {
     const texte = saisie.value.trim();
-    if (texte.startsWith("/") && !texte.startsWith("//")) { await executerCommande(texte); return; }
+    if (texte.startsWith("/") && !texte.startsWith("//")) { retenir(texte); await executerCommande(texte); return; }
     if (!texte || S.occupe) return;
+    retenir(saisie.value.trim());
     try {
       await post("/api/envoyer", { texte, pieces: S.jointes.map((p) => p.id) });
       saisie.value = "";

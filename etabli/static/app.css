@@ -339,7 +339,7 @@ kbd {
 
 /* ---------------------------------------- fil */
 .fil-zone { grid-area: fil; display: flex; flex-direction: column; min-height: 0; position: relative; }
-.fil { flex: 1; overflow-y: auto; padding: 28px 8% 40px 8%; scroll-behavior: smooth; }
+.fil { flex: 1; overflow-y: auto; padding: 28px 8% 40px 8%; }   /* pas de défilement « doux » : il traîne derrière le texte qui arrive */
 .fil-vide { max-width: 640px; margin: 8vh auto 0; text-align: center; color: var(--encre-2); }
 .fil-vide h2 { font: 400 40px var(--serif); color: var(--encre); margin: 0 0 6px; letter-spacing: -.02em; }
 .fil-vide p { margin: 0 0 22px; }
@@ -386,7 +386,9 @@ kbd {
 .brouillon .crayon {
   white-space: pre-wrap; color: var(--encre-3); font: italic 13px/1.6 var(--serif); border-left: 2px dashed var(--trait-fort);
   padding: 4px 0 4px 12px; margin-top: 6px; max-height: 260px; overflow: auto;
+  resize: vertical;                 /* coin bas : agrandir le cadre pour lire la réflexion */
 }
+.brouillon .crayon[style*="height"] { max-height: none; }
 .brouillon.vivant summary::after { content: ""; width: 26px; height: 2px; background: linear-gradient(90deg, var(--encre-3) 40%, transparent 40%) 0 0/8px 2px; animation: file 0.8s linear infinite; }
 @keyframes file { to { background-position: 8px 0; } }
 
@@ -410,6 +412,8 @@ kbd {
   margin: 4px 0 8px; max-height: 280px; overflow: auto; background: var(--code-fond); padding: 8px 10px; border-radius: 3px;
   font-size: 12px; white-space: pre-wrap; border: 1px solid var(--trait);
 }
+.annot pre.resultat { resize: vertical; }
+.annot pre.resultat[style*="height"] { max-height: none; }
 .annot .formule { margin: 8px 0; padding: 10px 14px; background: var(--fond); border-left: 3px solid var(--laiton); overflow-x: auto; font-size: 17px; }
 .figures { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
 .figures img { max-width: 100%; width: 520px; border: 1px solid var(--trait); border-radius: 3px; background: #fff; cursor: zoom-in; }

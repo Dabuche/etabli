@@ -1164,3 +1164,21 @@ class TestPythonEnv(unittest.TestCase):
         at.ouvrir(d, "rw")
         self.assertIn(".venv", at.agent.system_prompt())
         self.assertIn("n'en crée pas un autre", at.agent.system_prompt())
+
+
+# ====================================================================== historique de la saisie
+class TestHistorique(unittest.TestCase):
+    def test_garde_l_ordre_sans_doublon_et_survit(self):
+        from etabli.historique import Historique, MAX_ENTREES
+        d = os.path.join(TMP, "hist_" + uuid.uuid4().hex[:6])
+        h = Historique(d)
+        self.assertEqual(h.lire(), [])
+        h.ajouter("premier")
+        h.ajouter("/carte scan")
+        h.ajouter("premier")                          # remonte en dernier, sans doublon
+        h.ajouter("   ")                              # vide : ignoré
+        self.assertEqual(Historique(d).lire(), ["/carte scan", "premier"])   # relu après « redémarrage »
+        for k in range(MAX_ENTREES + 5):
+            h.ajouter(f"n{k}")
+        self.assertEqual(len(h.lire()), MAX_ENTREES)
+        self.assertEqual(h.lire()[-1], f"n{MAX_ENTREES + 4}")

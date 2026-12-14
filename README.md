@@ -253,12 +253,17 @@ fichiers, bases SQLite et tables, avec une phrase de définition pour chacun.
 | Touche | Action |
 |---|---|
 | Entrée / Maj+Entrée | envoyer / aller à la ligne |
+| ↑ / ↓ (dans la zone de saisie) | rappeler les messages et commandes déjà tapés, même après avoir fermé Établi (gardés dans `state\historique.json`, 200 au plus). ↑ agit depuis la première ligne, ↓ depuis la dernière ; ↓ après le plus récent rend le brouillon en cours |
 | **Alt+V** / **Alt+Maj+V** / **Alt+R** | viser / viser pour la session / refuser l'ordre en attente (V et R seuls marchent aussi hors de la zone de saisie) |
 | Échap | arrêter le tour en cours |
 | Ctrl+K ou bouton **Commandes** (en haut à droite) | toutes les commandes, rangées par groupe : onglets, garde, conversation, modèle, dossier, affichage |
 | bouton **Rôles** (en haut à droite) | la liste des rôles avec leur description ; le texte en cours sert de précision |
 | Alt+1…5 | changer d'onglet |
 | Ctrl+V | coller une capture d'écran comme pièce |
+
+**Brouillon (réflexion du modèle)** : le cadre suit le texte tant qu'on est en bas ; remontez
+pour lire, il ne bouge plus jusqu'à ce que vous redescendiez. Le coin en bas à droite du
+cadre (et de celui des sorties de commandes) permet de l'agrandir.
 
 ### Commandes `/` (tapez `/` dans la zone de saisie : la liste s'affiche)
 
@@ -267,6 +272,7 @@ fichiers, bases SQLite et tables, avec une phrase de définition pour chacun.
 | `/aide` | liste des commandes |
 | `/compact [consigne]` | allège le contexte du modèle, sans appel au modèle (garde la consigne) |
 | `/clear` | nouvelle conversation pour le modèle (le fil reste à l'écran) |
+| `/diagnostic` | pourquoi le modèle est lent : machine, serveur du modèle, bridage de Windows, cache (voir plus haut) |
 | `/retry` | renvoie la dernière demande (le tour précédent est retiré du contexte) |
 | `/stop` | arrête le tour en cours (Échap) |
 | `/status`, `/context` | état : modèle, dossier, droits, poste, garde, occupation du contexte, vitesse |
@@ -372,6 +378,6 @@ tests_noyau/               276 tests du noyau
 state/                     audit.jsonl, sauvegardes, memoire/ et carte.db (jamais accessibles au modèle)
 ```
 
-Tests : `python -m unittest discover -s tests` puis `python -m unittest discover -s tests_noyau`.
+Tests : `python -m unittest discover -s tests` (76 tests) puis `python -m unittest discover -s tests_noyau` (278).
 Démo sans modèle : `python tests\faux_llama.py --port 8099 --demo D:\etabli-demo`, puis
 `START.bat D:\etabli-demo --modele http://127.0.0.1:8099`.

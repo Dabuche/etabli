@@ -192,6 +192,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(at.memoire_etat())
             if url.path == "/api/carte":
                 return self._json(at.carte_etat())
+            if url.path == "/api/historique":
+                return self._json({"historique": at.historique.lire()})
             if url.path == "/api/pythons":
                 dossier = (q.get("dossier") or [""])[0]
                 from . import python_env
@@ -345,6 +347,8 @@ class Handler(BaseHTTPRequestHandler):
                                          d.get("env_conda") or "")
                 self._preferences()
                 return self._json({**at.lanceur.public(), "avertissement": avert})
+            if route == "/api/historique":
+                return self._json({"historique": at.historique.ajouter(d.get("texte"))})
             if route == "/api/ports":
                 r = at.changer_ports(d.get("port_modele"), d.get("port_etabli"))
                 self._preferences()

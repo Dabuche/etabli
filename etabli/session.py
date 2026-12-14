@@ -31,6 +31,7 @@ from .lanceur import Lanceur
 from .perimetre import PolicyEtabli
 from .postes import POSTES, poste_valide, prompt_systeme
 from . import python_env
+from .historique import Historique
 
 ALL_MODES = ("ask", "plan", "code")
 EFFORTS = ("off", "low", "high")
@@ -141,6 +142,7 @@ class Atelier:
         self.etat_dir = os.environ.get("ETABLI_ETAT") or os.path.join(self.racine, "state")
         os.makedirs(self.etat_dir, exist_ok=True)
         self.audit = Audit(os.path.join(self.etat_dir, "audit.jsonl"))
+        self.historique = Historique(self.etat_dir)       # flèche du haut dans la saisie
         self.client = LlamaClient(base_url=config["serveur"]["url"],
                                   timeout=config["serveur"]["timeout_s"])
         self.caps = {"ok": False, "model": "", "n_ctx": 0, "vision": False, "error": "non sondé"}
