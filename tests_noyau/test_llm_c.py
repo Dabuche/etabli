@@ -9,7 +9,7 @@ import time
 import unittest
 
 import llm_fake_server as fa
-from noyau.llm import LlamaClient
+from noyau.llm import LlamaClient, LlamaError
 
 BASE = None
 PROPS_ORIG = dict(fa.state["props"])
@@ -124,6 +124,30 @@ class TestChienDeGarde(unittest.TestCase):
         time.sleep(0.3)
         vivants = [t for t in threading.enumerate() if t.name == "llm-stop-watch"]
         self.assertEqual(vivants, [])
+
+    def test_arret_pendant_la_lecture_du_prompt(self):
+        # aucun en-tête avant 5 s (llama-server lit un long prompt) : /stop entendu quand même
+        fa.state["avant_entetes"], fa.state["script"] = 5, [fa.chunk(content="tard")]
+        ev = threading.Event()
+        threading.Timer(0.5, ev.set).start()
+        try:
+            t0 = time.time()
+            r = LlamaClient(BASE, timeout=60).chat([{"role": "user", "content": "?"}],
+                                                   stop_event=ev)
+            elapsed = time.time() - t0
+        finally:
+            fa.state["avant_entetes"], fa.state["script"] = 0, []
+        self.assertLess(elapsed, 1.5)
+        self.assertEqual(r.finish_reason, "interrupted")
+
+    def test_silence_trop_long_message_clair(self):
+        fa.state["avant_entetes"], fa.state["script"] = 3, [fa.chunk(content="tard")]
+        try:
+            with self.assertRaises(LlamaError) as cm:
+                LlamaClient(BASE, timeout=1).chat([{"role": "user", "content": "?"}])
+        finally:
+            fa.state["avant_entetes"], fa.state["script"] = 0, []
+        self.assertIn("rien envoyé pendant 1 s", str(cm.exception))
 
     def test_arret_serveur_muet_depuis_le_depart(self):
         # serveur muet dès le premier octet, stop levé immédiatement

@@ -28,6 +28,11 @@ DEFAULT_LIMITS = {
 }
 
 
+def _duree(s):
+    s = int(s)
+    return f"{s // 3600} h {s % 3600 // 60:02d}" if s >= 3600 else (f"{s // 60} min" if s >= 120 else f"{s} s")
+
+
 class FileOps:
     def __init__(self, policy, approver, audit, state_dir, workspace, limits=None):
         self.policy = policy
@@ -39,6 +44,7 @@ class FileOps:
         if isinstance(limits, dict):
             self.limits.update(limits)
         self._read_hashes = {}              # chemin réel -> sha256 de la dernière lecture
+        self.stop_event = None              # levé par /stop : la commande en cours est arrêtée
 
     # ----- enveloppe commune : jamais d'exception -----
 
@@ -630,28 +636,40 @@ class FileOps:
             raise ValueError("politique sans configuration security.json")
         return sec
 
-    def run_command(self, command):
+    def run_command(self, command, timeout_s=None):
         """Valide via cmdguard (cwd = workspace), approbation humaine, puis
-        exécute. Résultat compact : « exit=N » + sortie tronquée."""
+        exécute. Résultat compact : « exit=N » + sortie tronquée.
+        `timeout_s` : durée maximale demandée (programmes longs), bornée par
+        commands.timeout_max_s ; par défaut commands.timeout_s."""
         def work():
             self._bad_arg(command, "command")
+            sec = self._security()
             verdict = cmdguard.validate(command, self.policy,
                                         cwd=self.workspace,
-                                        security=self._security())
+                                        security=sec)
             if not verdict.ok:
                 # refus structurel : PAS d'approbation humaine
                 raise Denied("commande_refusee", verdict.reason)
+            delai = verdict.limits.get("timeout_s", 120)
+            if timeout_s is not None:
+                plafond = int((sec.get("commands") or {}).get("timeout_max_s", 14400))
+                delai = max(delai, min(self._as_int(timeout_s, "timeout_s", 1), plafond))
             detail = subprocess.list2cmdline(verdict.argv)
+            detail += f" ; durée max {_duree(delai)}"
             if verdict.warnings:
                 detail += " ; warnings: " + "; ".join(verdict.warnings)
             if not self.approver("command", "exécuter une commande", detail):
                 self._log("run_command", command, "rejected")
                 return "REFUSE: commande refusée par l'utilisateur"
             self._log("run_command", command, "approved")
-            r = cmdguard.run(verdict, cwd=self.workspace)
+            r = cmdguard.run(verdict, cwd=self.workspace, timeout=delai,
+                             stop_event=self.stop_event)
             lines = [f"exit={r['returncode']}"]
             if r["timed_out"]:
-                lines.append("(délai dépassé, processus arrêté)")
+                lines.append(f"(délai de {_duree(delai)} dépassé, processus arrêté ; "
+                             "relance avec timeout_s plus grand si le programme est long)")
+            if r.get("stopped"):
+                lines.append("(arrêté à la demande de l'utilisateur)")
             out = (r["output"] or "").strip()
             if out:
                 lines.append(out)

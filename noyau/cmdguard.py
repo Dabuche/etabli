@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 
 from .policy import Denied
 from . import pyextras
@@ -453,11 +454,12 @@ def _kill_tree(pid: int):
         pass  # le processus est déjà mort ou taskkill indisponible
 
 
-def run(verdict, cwd, timeout=None, max_output=None) -> dict:
+def run(verdict, cwd, timeout=None, max_output=None, stop_event=None) -> dict:
     """Exécute une commande validée. Lève ValueError si verdict.ok est faux.
+    `stop_event` levé : le processus (et ses enfants) est arrêté aussitôt.
 
     Retourne {"returncode": int, "output": str, "truncated": bool,
-              "timed_out": bool}.
+              "timed_out": bool, "stopped": bool}.
     """
     if not getattr(verdict, "ok", False):
         raise ValueError(f"commande refusée par validate : {verdict.reason}")
@@ -475,18 +477,29 @@ def run(verdict, cwd, timeout=None, max_output=None) -> dict:
                             stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             shell=False, creationflags=_NO_WINDOW)
-    timed_out = False
-    try:
-        out, _ = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
+    timed_out = stopped = False
+    fin = time.monotonic() + timeout
+    while True:
+        try:
+            # par petits pas : /stop entendu ; relancer communicate ne perd aucune sortie
+            out, _ = proc.communicate(timeout=min(1.0, max(0.05, fin - time.monotonic())))
+            break
+        except subprocess.TimeoutExpired:
+            if stop_event is not None and stop_event.is_set():
+                stopped = True
+            elif time.monotonic() >= fin:
+                timed_out = True
+            else:
+                continue
         _kill_tree(proc.pid)
         try:
             out, _ = proc.communicate(timeout=10)
         except Exception:
             proc.kill()
             out, _ = proc.communicate()
+        break
     text = (out or b"").decode("utf-8", errors="replace")
     text, truncated = _truncate(text, max_output)
     return {"returncode": proc.returncode if proc.returncode is not None else -1,
-            "output": text, "truncated": truncated, "timed_out": timed_out}
+            "output": text, "truncated": truncated, "timed_out": timed_out,
+            "stopped": stopped}

@@ -9,7 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Etat partagé du faux serveur (scripté par chaque test)
 state = {"props": {"model_path": "qwen4-35b", "n_ctx": 32768, "n_slots": 1},
-         "script": [], "status": 200, "tokenize_ok": True, "last_payload": None}
+         "script": [], "status": 200, "tokenize_ok": True, "last_payload": None,
+         "avant_entetes": 0}     # secondes de silence AVANT les en-têtes (lecture du prompt)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -48,6 +49,8 @@ class Handler(BaseHTTPRequestHandler):
             if state["status"] != 200:
                 self.send_error(state["status"])
                 return
+            if state["avant_entetes"]:
+                time.sleep(float(state["avant_entetes"]))
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()

@@ -66,6 +66,36 @@ class TestRunCommand(Base):
         self.assertEqual(ap.calls[0][0], "command")
         self.assertIn("run_command", self.audit_text())
 
+    def test_duree_demandee_et_plafond(self):
+        self.write("long.py", "import time\ntime.sleep(3)\nprint('fini')\n")
+        fo = self.fo(Approver())
+        fo.policy.security = dict(fo.policy.security,
+                                  commands=dict(fo.policy.security["commands"],
+                                                timeout_s=1, timeout_max_s=10))
+        out = fo.run_command("python long.py")
+        self.assertIn("dépassé", out)
+        self.assertIn("timeout_s plus grand", out)
+        out = fo.run_command("python long.py", timeout_s=8)
+        self.assertTrue(out.startswith("exit=0"), out)
+        self.assertIn("fini", out)
+        ap = Approver()
+        self.fo(ap)                                    # durée annoncée au visa, plafonnée
+        fo.approver = ap
+        fo.run_command("python long.py", timeout_s=99999)
+        self.assertIn("durée max 10 s", ap.calls[0][2])
+
+    def test_stop_arrete_la_commande(self):
+        import threading
+        import time
+        self.write("long.py", "import time\ntime.sleep(30)\n")
+        fo = self.fo(Approver())
+        fo.stop_event = threading.Event()
+        threading.Timer(1.0, fo.stop_event.set).start()
+        t0 = time.time()
+        out = fo.run_command("python long.py")
+        self.assertLess(time.time() - t0, 8)
+        self.assertIn("arrêté à la demande", out)
+
     def test_refus_utilisateur_rien_execute(self):
         self.write("make.py", "open('sortie.txt', 'w').write('x')\n")
         out = self.fo(Approver(result=False)).run_command("python make.py")

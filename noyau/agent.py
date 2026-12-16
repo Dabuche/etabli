@@ -396,8 +396,14 @@ def build_registry(fileops, ctx):
                                      ["path", "old_text", "new_text"])},
                  fileops.edit_file, CODE, "write")
     reg.register("run_command",
-                 {"description": "Run a shell command in the workspace.",
-                  "parameters": _obj({"command": _str("Command to run")},
+                 {"description": "Run a shell command in the workspace. For long "
+                                 "programs (training, simulations, builds), set "
+                                 "timeout_s to the expected duration with margin.",
+                  "parameters": _obj({"command": _str("Command to run"),
+                                      "timeout_s": {"type": "integer",
+                                                    "description": "Max seconds before "
+                                                    "the process is stopped (default "
+                                                    "30 min, up to 4 h)"}},
                                      ["command"])},
                  fileops.run_command, CODE, "exec")
     reg.register("ask_claude",

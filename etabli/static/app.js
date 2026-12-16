@@ -982,7 +982,7 @@
   const ordreEnAttente = () => [...S.ordres.keys()].pop();
 
   // ------------------------------------------------------------ fin de tour
-  const RAISONS = { done: null, interrupted: "Arrêté à votre demande", max_iterations: "Plafond d'itérations atteint", max_tool_calls: "Plafond d'appels d'outils atteint", error: "Interrompu", compress_failed: "Contexte saturé" };
+  const RAISONS = { done: null, interrupted: "Arrêté à votre demande", max_iterations: "Plafond d'étapes atteint (écrivez « continue » pour poursuivre)", max_tool_calls: "Plafond d'appels d'outils atteint (écrivez « continue » pour poursuivre)", error: "Interrompu", compress_failed: "Contexte saturé" };
   function finTour(ev) {
     occupe(false);
     if (S.segment) rendreSegment(S.segment, true);

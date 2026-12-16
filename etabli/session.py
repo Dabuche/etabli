@@ -634,6 +634,7 @@ class Atelier:
                     self.ctx.__dict__.pop("add_user", None)
                 self.ctx.add_user = add_user_avec_images
             self._avant_tour = self.ctx.instantane()           # pour /retry (résumé compris)
+            self.fileops.stop_event = self._stop                # /stop coupe aussi la commande en cours
             res = self.agent.run_turn(message, stop_event=self._stop)
             self.bus.publish("fin", raison=res.stopped_reason, texte=res.text if res.stopped_reason != "done" else "",
                              iterations=res.iterations, outils=res.tool_calls,

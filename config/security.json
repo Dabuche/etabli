@@ -192,7 +192,8 @@
       "branch"
     ],
     "scan_scripts": "block",
-    "timeout_s": 120,
+    "timeout_s": 1800,
+    "timeout_max_s": 14400,
     "max_output_chars": 8000,
     "tools": [
       "where",

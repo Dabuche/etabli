@@ -86,7 +86,7 @@ class TestRun(Base):
         self.write("x.py", "print(1)\n")
         v = self.v("python x.py")
         self.assertTrue(v.ok)
-        self.assertEqual(v.limits["timeout_s"], 120)
+        self.assertEqual(v.limits["timeout_s"], 1800)       # config/security.json : 30 min par défaut
         self.assertEqual(v.limits["max_output_chars"], 8000)
 
 

@@ -172,28 +172,43 @@ class LlamaClient:
     def _post_stream(self, path, payload, stop_event=None):
         """Générateur : yield les lignes SSE (data: ...) d'un flux.
 
-        Si stop_event est levé pendant la lecture, ferme la connexion et s'arrête.
+        L'ouverture ET la lecture se font dans un thread : pendant que le serveur lit
+        un long prompt (aucun octet envoyé, parfois plusieurs minutes), stop_event
+        reste entendu. self.timeout = silence maximal toléré du serveur.
         """
         url = self.base_url + path
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(url, data=data, method="POST",
                                      headers={"Content-Type": "application/json",
                                               "Accept": "text/event-stream"})
-        try:
-            resp = urllib.request.urlopen(req, timeout=self.timeout)
-        except urllib.error.HTTPError as e:
-            e.close()
-            raise LlamaError(f"HTTP {e.code} sur {path}") from None
-        except (urllib.error.URLError, OSError) as e:
-            raise LlamaError(f"erreur réseau sur {path} : {e}") from None
         # Lecture dans un thread démon + file : sous Windows, fermer un socket depuis un autre thread ne
         # débloque pas une lecture en cours ; la boucle principale reste donc réactive à stop_event sans
         # jamais changer le timeout du socket (qui corrompt le flux tamponné).
         q = queue.Queue()
         abandon = threading.Event()
+        tenu = {}                                   # la réponse, dès qu'elle est ouverte
 
         def _reader():
             try:
+                try:
+                    resp = urllib.request.urlopen(req, timeout=self.timeout)
+                except urllib.error.HTTPError as e:
+                    e.close()
+                    q.put(LlamaError(f"HTTP {e.code} sur {path}"))
+                    return
+                except (urllib.error.URLError, OSError) as e:
+                    raison = getattr(e, "reason", e)
+                    if isinstance(raison, (socket.timeout, TimeoutError)) or "timed out" in str(e):
+                        q.put(LlamaError(f"le serveur n'a rien envoyé pendant {self.timeout} s sur {path} "
+                                         "(prompt très long, machine chargée ou serveur occupé par une "
+                                         "autre requête) ; augmentez serveur.timeout_s si besoin"))
+                    else:
+                        q.put(LlamaError(f"erreur réseau sur {path} : {e}"))
+                    return
+                tenu["resp"] = resp
+                if abandon.is_set():
+                    _interrupt_connection(resp)
+                    return
                 while not abandon.is_set():
                     line = resp.readline()
                     q.put(line)
@@ -212,6 +227,8 @@ class LlamaClient:
                     item = q.get(timeout=0.2)
                 except queue.Empty:
                     continue
+                if isinstance(item, LlamaError):
+                    raise item
                 if isinstance(item, Exception):
                     if stop_event is not None and stop_event.is_set():
                         return
@@ -226,11 +243,13 @@ class LlamaClient:
                     yield text[5:].strip()
         finally:
             abandon.set()
-            if reader.is_alive():
-                # lecture encore bloquée : resp.close() attendrait le verrou du lecteur, donc on ferme en arrière-plan
-                threading.Thread(target=_interrupt_connection, args=(resp,), daemon=True).start()
-            else:
-                _interrupt_connection(resp)
+            resp = tenu.get("resp")
+            if resp is not None:
+                if reader.is_alive():
+                    # lecture encore bloquée : resp.close() attendrait le verrou du lecteur, donc on ferme en arrière-plan
+                    threading.Thread(target=_interrupt_connection, args=(resp,), daemon=True).start()
+                else:
+                    _interrupt_connection(resp)
 
     # ---------------------------------------------------------------- API publique
 

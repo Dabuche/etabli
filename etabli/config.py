@@ -4,9 +4,11 @@ import os
 from urllib.parse import urlsplit
 
 DEFAUTS = {
-    "serveur": {"url": "http://127.0.0.1:8083", "timeout_s": 600},
+    # timeout_s : silence maximal du serveur (lecture d'un long prompt sur une machine chargée)
+    "serveur": {"url": "http://127.0.0.1:8083", "timeout_s": 1800},
     "interface": {"port": 8787, "navigateur": "app", "theme": "jour"},
-    "agent": {"max_iterations": 120, "max_outils": 300, "max_jetons": 16384,
+    # étapes d'un seul tour (appels au modèle, appels d'outils) : larges pour les longs travaux
+    "agent": {"max_iterations": 1000, "max_outils": 3000, "max_jetons": 16384,
               "max_jetons_pensee": 24576},
     "contexte": {"reserve_reponse": 4096, "marge": 0.08, "max_jetons_outil": 1800,
                  "tours_gardes": 4, "max_jetons_piece": 3000,

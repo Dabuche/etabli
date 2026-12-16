@@ -367,6 +367,15 @@ a vraiment lus. Le modèle résume les anciens échanges (demandes, décisions, 
 résultats, suite) ; le résumé prend place dans les consignes de tête, les derniers tours et la
 demande en cours restent tels quels. Si le résumé échoue, un journal mécanique le remplace.
 `/clear` efface aussi le résumé.
+**Longs travaux.** Un tour peut enchaîner jusqu'à 1 000 étapes et 3 000 appels d'outils
+(`agent.max_iterations`, `agent.max_outils`) ; au-delà, écrivez « continue ». Une commande
+lancée par le modèle dure au plus 30 min par défaut ; pour un programme long, le modèle
+demande une durée (`timeout_s`, jusqu'à 4 h : `commands.timeout_s` et `commands.timeout_max_s`
+dans `config/security.json`), affichée dans l'ordre de commande. `/stop` arrête aussi la
+commande en cours. `serveur.timeout_s` (30 min) est le silence maximal toléré du serveur du
+modèle, par exemple pendant la lecture d'un très long prompt ; `/stop` reste entendu pendant
+cette attente.
+
 `max_jetons` plafonne chaque réponse (raisonnement compris), et jamais au-delà de la place
 libre dans le contexte. Si une réponse est coupée au milieu d'un fichier, le modèle en est
 averti et écrit le fichier en plusieurs fois au lieu de le raccourcir.
@@ -386,6 +395,6 @@ tests_noyau/               276 tests du noyau
 state/                     audit.jsonl, sauvegardes, memoire/ et carte.db (jamais accessibles au modèle)
 ```
 
-Tests : `python -m unittest discover -s tests` (78 tests) puis `python -m unittest discover -s tests_noyau` (289).
+Tests : `python -m unittest discover -s tests` (78 tests) puis `python -m unittest discover -s tests_noyau` (293).
 Démo sans modèle : `python tests\faux_llama.py --port 8099 --demo D:\etabli-demo`, puis
 `START.bat D:\etabli-demo --modele http://127.0.0.1:8099`.
