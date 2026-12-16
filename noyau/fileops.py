@@ -48,6 +48,7 @@ class FileOps:
         self.stop_event = None              # levé par /stop : la commande en cours est arrêtée
         self.stop_commande = threading.Event()  # « arrêter ce programme » : la commande seule
         self.suivi = None                   # suivi(commande, sortie) : affichage en direct
+        self.permissif = False              # niveau Auto : autres programmes, python -m quelconque…
 
     # ----- enveloppe commune : jamais d'exception -----
 
@@ -647,6 +648,8 @@ class FileOps:
         def work():
             self._bad_arg(command, "command")
             sec = self._security()
+            if self.permissif:
+                sec = dict(sec, commands=dict(sec.get("commands") or {}, permissif=True))
             verdict = cmdguard.validate(command, self.policy,
                                         cwd=self.workspace,
                                         security=sec)

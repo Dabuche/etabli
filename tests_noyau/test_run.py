@@ -34,6 +34,61 @@ class Base(unittest.TestCase):
         return p
 
 
+class TestAutoPermissif(Base):
+    """Niveau Auto : autres programmes, python -u/-X, python -m quelconque ;
+    shells, réseau, scripts .bat/.ps1 et chemins hors périmètre restent refusés."""
+
+    def vp(self, cmd):
+        sec = dict(SEC, commands=dict(SEC["commands"], permissif=True))
+        return validate(cmd, self.pol, self.ws, sec)
+
+    def test_python_options_et_modules(self):
+        self.write("train.py", "import numpy, os\nprint(1)\n")
+        os.makedirs(os.path.join(self.ws, "pkg"))
+        self.write(os.path.join("pkg", "__init__.py"), "")
+        self.write(os.path.join("pkg", "train.py"), "print(1)\n")
+        self.write(os.path.join("pkg", "web.py"), "import os, requests\n")
+        self.assertTrue(self.v("python -u train.py --epochs 10").ok)     # -u : à tous les niveaux
+        self.assertTrue(self.v("python train.py --out resultats --n 5").ok)  # options du script
+        self.assertFalse(self.v("python train.py --out D:\\ailleurs\\x").ok)  # chemins vérifiés
+        for cmd in ("python -X utf8 train.py", "python -m pkg.train", "python -m pkg.train --epochs 3"):
+            self.assertTrue(self.vp(cmd).ok, cmd)
+            self.assertFalse(self.v(cmd).ok, cmd)                # hors Auto : refusé comme avant
+        for cmd in ("python -m http.server", "python -m pkg.web"):
+            self.assertFalse(self.vp(cmd).ok, cmd)
+
+    def test_autres_programmes(self):
+        import shutil
+        nom = next((n for n in ("tar", "sort", "hostname") if shutil.which(n)), None)
+        if nom is None:
+            self.skipTest("aucun programme système de test")
+        self.assertTrue(self.vp(f"{nom} --help").ok)
+        self.assertFalse(self.v(f"{nom} --help").ok)
+        for cmd in ("cmd /c dir", "powershell -c ls", "curl http://x", "del a.txt"):
+            self.assertFalse(self.vp(cmd).ok, cmd)
+
+    def test_exe_du_projet_mais_pas_les_scripts_shell(self):
+        import shutil
+        src = shutil.which("where")
+        if src is None:
+            self.skipTest("where.exe absent")
+        os.makedirs(os.path.join(self.ws, "build"))
+        shutil.copy(src, os.path.join(self.ws, "build", "prog.exe"))
+        self.write("lance.bat", "@echo off\n")
+        self.assertTrue(self.vp("build\\prog.exe x").ok)
+        self.assertFalse(self.v("build\\prog.exe x").ok)
+        self.assertFalse(self.vp("lance.bat").ok)
+        self.assertFalse(self.vp("lance").ok)
+
+    def test_imports_en_liste_detectes(self):
+        self.write("a.py", "import numpy, os, requests\n")
+        self.write("b.py", "import os\nm = __import__('socket')\n")
+        self.assertFalse(self.vp("python a.py").ok)
+        self.assertFalse(self.vp("python b.py").ok)
+        self.write("c.py", "import numpy, subprocess\n")
+        self.assertIn("import à risque : subprocess", self.vp("python c.py").warnings)
+
+
 class TestRun(Base):
     def test_suppressions_signalees_a_part(self):
         from noyau.cmdguard import _scan_source

@@ -370,6 +370,7 @@ class Atelier:
         self.droits = droits
         self.approval = ApprovalPolicy(self._demander, self._auto, self.niveau, audit=self.audit)
         self.fileops = FileOps(policy, self._approuver, self.audit, self.etat_dir, self.workspace)
+        self.fileops.permissif = self.niveau == "auto"
         cctx = self.config["contexte"]
         self.ctx = ContextManager(n_ctx, self.client.count_tokens,
                                   reserve_response=cctx["reserve_reponse"],
@@ -940,6 +941,8 @@ class Atelier:
         if niveau not in LEVELS:
             raise ValueError("niveau inconnu")
         self.niveau = niveau
+        if self.fileops is not None:
+            self.fileops.permissif = niveau == "auto"
         if self.approval is not None:
             self.approval.set_level(niveau)
             if niveau == "prudent":
@@ -1064,6 +1067,12 @@ class Atelier:
             morceaux.append("lecture seule sur : " + ", ".join(lec[:20]))
         if msq:
             morceaux.append(f"{len(msq)} élément(s) masqué(s) par l'utilisateur : n'insiste pas")
+        if self.niveau == "auto" and "w" in self.droits:
+            morceaux.append("niveau Auto : run_command accepte tes scripts Python (options -u, -X, "
+                            "python -m module), les autres programmes installés (node, Rscript, java…) "
+                            "et les .exe du dossier ; jamais cmd, PowerShell, curl ni del, pas de "
+                            "redirection > ni de ; (écris les fichiers depuis ton script) ; "
+                            "seules les suppressions de fichiers demandent l'accord")
         return " ; ".join(morceaux)
 
     def _droits_de(self, chemin, genre):

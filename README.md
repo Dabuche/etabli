@@ -170,7 +170,11 @@ create_file, run_command (les trois derniers restent soumis au niveau de garde).
 - **Confiance** : les scripts Python, les tests et les outils courants passent aussi ;
   pip install et les scripts signalés à risque demandent.
 - **Auto** : tout ce que la garde laisse passer s'exécute sans demander, pip install dans un
-  venv et scripts signalés compris. Seules les **suppressions de fichiers** sont demandées
+  venv et scripts signalés compris. La garde s'élargit aussi : `python -X …`, `python -m`
+  d'un module du projet ou installé, les autres programmes du PATH (node, Rscript, java,
+  ffmpeg…) et les `.exe` du dossier. Restent refusés : shells (cmd, PowerShell, bash), curl,
+  del et la liste interdite, scripts `.bat`/`.cmd`/`.ps1`, modules réseau dans les scripts
+  Python, chemins hors du périmètre. Seules les **suppressions de fichiers** sont demandées
   (script qui appelle `os.remove`, `rmtree`, `unlink`…, ou annulation d'une création), ainsi
   que git qui modifie le dépôt et l'appel à Claude.
 
@@ -412,6 +416,6 @@ tests_noyau/               276 tests du noyau
 state/                     audit.jsonl, sauvegardes, memoire/ et carte.db (jamais accessibles au modèle)
 ```
 
-Tests : `python -m unittest discover -s tests` (84 tests) puis `python -m unittest discover -s tests_noyau` (300).
+Tests : `python -m unittest discover -s tests` (84 tests) puis `python -m unittest discover -s tests_noyau` (304).
 Démo sans modèle : `python tests\faux_llama.py --port 8099 --demo D:\etabli-demo`, puis
 `START.bat D:\etabli-demo --modele http://127.0.0.1:8099`.

@@ -36,7 +36,12 @@ _DEFAULT_DENY = {
 # Options python refusées (préfixe = option exacte ou option avec valeur)
 _PY_DENY_OPTS = {"-c", "-", "-i"}
 _PY_DENY_PREFIX = ("-W", "-X")
-_PY_OK_FLAGS = {"-E", "-I", "-s"}
+_PY_OK_FLAGS = {"-E", "-I", "-s", "-u", "-B", "-O", "-OO"}
+# mode permissif (niveau Auto) : options à valeur acceptées en plus
+_PY_PERM_OPTS_VAL = ("-X", "-W")
+# extensions qu'un exécutable lancé directement ne doit pas avoir (cmd/PowerShell/WSH)
+_EXT_SCRIPTS_SHELL = (".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
+                      ".msc", ".lnk", ".hta", ".scr", ".msi")
 
 # Options autorisées après « python -m pytest|unittest » (petite liste
 # blanche : toute autre option, y compris collée comme -mpip, est refusée).
@@ -62,7 +67,7 @@ _SCAN_WARN_MODS = ("shutil", "subprocess", "importlib")
 _SCAN_WARN_CALLS = ("os.system", "os.rename", "os.popen", "__import__",
                     "eval", "exec")
 # appels qui suppriment des fichiers : signalés à part, demandés à tous les niveaux
-_SCAN_DELETE = (("os.remove", r"\bos\.remove\s*\("), ("os.unlink", r"\bos\.unlink\s*\("),
+_SCAN_DELETE = (("os.remove", r"\bos\.remove\s*\("), ("remove", r"\bfrom\s+os\s+import\b[^\n]*\b(?:remove|unlink|rmdir)\b"), ("os.unlink", r"\bos\.unlink\s*\("),
                 ("os.rmdir", r"\bos\.rmdir\s*\("), ("os.removedirs", r"\bos\.removedirs\s*\("),
                 ("rmtree", r"\brmtree\s*\("), ("Path.unlink", r"\.unlink\s*\("),
                 ("Path.rmdir", r"\.rmdir\s*\("), ("send2trash", r"\bsend2trash\b"))
@@ -144,16 +149,23 @@ def _resolve_exe(name: str, security, policy):
     - shutil.which avec un PATH sans « . » ni cwd ;
     - refus si l'exe se trouve sous le workspace ou un grant en écriture.
     """
+    perm = bool(security.get("permissif"))
     if any(c in name for c in "\\/:"):
-        # chemin explicite : seulement un interpréteur déclaré / un venv
-        return pyextras.explicit_interpreter(name, security, policy)
+        # chemin explicite : un interpréteur déclaré / un venv ; en Auto, aussi
+        # un programme du périmètre (ex. build\prog.exe compilé par le modèle)
+        try:
+            return pyextras.explicit_interpreter(name, security, policy)
+        except ValueError:
+            if not perm:
+                raise
+        return _exe_explicite(name, security, policy)
     deny = {d.lower() for d in security.get("deny", _DEFAULT_DENY)}
     allow = {a.lower() for a in security.get("allow", ["python", "pytest", "git"])}
     base = name.lower()
     stem = base[:-4] if base.endswith(".exe") else base
     if stem in deny or base in deny:
         raise ValueError(f"exécutable interdit : {name!r}")
-    if stem not in allow and base not in allow:
+    if stem not in allow and base not in allow and not perm:
         raise ValueError(f"exécutable non autorisé : {name!r}")
     # PATH épuré : ni « . » ni dossier courant (plantage d'exe possible)
     cwd = os.getcwd()
@@ -163,6 +175,13 @@ def _resolve_exe(name: str, security, policy):
     if not found:
         raise ValueError(f"exécutable introuvable dans le PATH épuré : {name!r}")
     real = os.path.realpath(found)
+    rstem, rext = os.path.splitext(os.path.basename(real).lower())
+    if rext in _EXT_SCRIPTS_SHELL:
+        raise ValueError(f"script {rext} : il passerait par cmd ou PowerShell, interdits")
+    if rstem in deny:
+        raise ValueError(f"exécutable interdit : {name!r}")
+    if perm:
+        return real
     # Exécutable sous le workspace ou un grant en écriture = planté possible
     bad = []
     if policy.workspace and _under(real, policy.workspace):
@@ -173,6 +192,24 @@ def _resolve_exe(name: str, security, policy):
     if bad:
         raise ValueError("exécutable situé dans une zone en écriture (plantage possible)")
     return real
+
+def _exe_explicite(name, security, policy):
+    """Niveau Auto : programme désigné par son chemin, dans le périmètre lisible,
+    jamais un script shell ni un exécutable de la liste interdite."""
+    base = getattr(policy, "workspace", None) or os.getcwd()
+    real = os.path.realpath(os.path.join(base, name))
+    if not os.path.isfile(real):
+        raise ValueError(f"programme introuvable : {name!r}")
+    stem, ext = os.path.splitext(os.path.basename(real).lower())
+    if ext in _EXT_SCRIPTS_SHELL:
+        raise ValueError(f"script {ext} : il passerait par cmd ou PowerShell, interdits")
+    if ext not in (".exe", ".com"):
+        raise ValueError(f"programme {ext or 'sans extension'} : seul un .exe se lance directement")
+    if stem in {d.lower() for d in security.get("deny", _DEFAULT_DENY)}:
+        raise ValueError(f"exécutable interdit : {name!r}")
+    policy.resolve(real, "read")
+    return real
+
 
 def _scan_script(path: str, security):
     """Analyse statique « meilleur effort » d'un script. Retourne
@@ -185,16 +222,25 @@ def _scan_script(path: str, security):
     return _scan_source(src, security)
 
 
+def _importe(src, mod):
+    """`mod` importé : « import a, mod », « import mod.x as y », « from mod(.x) import … »,
+    ou __import__("mod") / importlib.import_module("mod")."""
+    m = re.escape(mod)
+    return bool(re.search(rf"^[ \t]*import[ \t]+[^#\n]*?(?<![\w.]){m}(?![\w])", src, re.M)
+                or re.search(rf"^[ \t]*from[ \t]+{m}(?![\w])", src, re.M)
+                or re.search(rf"\b(?:__import__|import_module)\s*\(\s*[\'\"]{m}(?![\w])", src))
+
+
 def _scan_source(src: str, security):
     warnings = []
     mode = security.get("scan_scripts", "block")
     for mod in _SCAN_BLOCK:
-        if re.search(rf"\b(?:import|from)\s+{re.escape(mod)}\b", src):
+        if _importe(src, mod):
             if mode == "block":
                 return [], f"import bloqué dans le script : {mod}"
             warnings.append(f"import à risque : {mod}")
     for mod in _SCAN_WARN_MODS:
-        if re.search(rf"\b(?:import|from)\s+{re.escape(mod)}\b", src):
+        if _importe(src, mod):
             warnings.append(f"import à risque : {mod}")
     for call in _SCAN_WARN_CALLS:
         if call in ("eval", "exec"):
@@ -260,12 +306,18 @@ def _check_python(args, security, policy, cwd, exe=None):
     code_idx = set()     # indices des arguments « code » de -c (pas des chemins)
     while i < len(args):
         a = args[i]
+        if script is not None:
+            break                      # après le script : ses propres arguments (chemins vérifiés plus bas)
         if a == "-c" and not module_mode:
             if i + 1 >= len(args):
                 raise ValueError("-c sans code")
             pyextras.scan_inline(args[i + 1], security, _scan_source)
             code_idx.add(i + 1)
             i += 2
+            continue
+        if security.get("permissif") and not module_mode and script is None \
+                and a.startswith(_PY_PERM_OPTS_VAL):
+            i += 1 if len(a) > 2 else 2          # -Xutf8 ou -X utf8
             continue
         if a in _PY_DENY_OPTS or a.startswith(_PY_DENY_PREFIX):
             raise ValueError(f"option python interdite : {a!r}")
@@ -280,7 +332,20 @@ def _check_python(args, security, policy, cwd, exe=None):
                 raise ValueError(f"module invalide : {mod!r}")
             allowed = security.get("python_modules", [])
             if mod not in allowed:
-                raise ValueError(f"module python non autorisé : {mod!r}")
+                if not security.get("permissif"):
+                    raise ValueError(f"module python non autorisé : {mod!r}")
+                racine = mod.split(".")[0]
+                if racine in _SCAN_BLOCK or racine in ("smtpd", "xmlrpc", "socketserver", "webbrowser"):
+                    raise ValueError(f"module réseau interdit : {mod!r}")
+                # module du projet : son code est analysé comme un script
+                for cand in (os.path.join(cwd, *mod.split(".")) + ".py",
+                             os.path.join(cwd, *mod.split("."), "__main__.py")):
+                    if os.path.isfile(cand):
+                        w, blocked = _scan_script(cand, security)
+                        if blocked:
+                            raise ValueError(blocked)
+                        warnings.extend(w)
+                        break
             if mod in ("pip", "venv"):
                 rest = args[i + 2:]
                 if mod == "venv":
@@ -291,6 +356,9 @@ def _check_python(args, security, policy, cwd, exe=None):
             i += 2
             continue
         if a.startswith("-"):
+            if module_mode and not strict_mod:
+                i += 1                     # option du module lui-même (les chemins restent vérifiés)
+                continue
             if strict_mod:
                 # liste blanche stricte : toute autre option (y compris
                 # collée : -mpip, --rootdir=...) est refusée
@@ -397,6 +465,9 @@ def validate(command: str, policy, cwd: str, security: dict) -> Verdict:
         elif stem in {t.lower() for t in cmdsec.get("tools", [])}:
             # outil courant « simple » (where, findstr, ruff...) : seuls les
             # chemins sont contrôlés ; les options /x ou -x passent.
+            _check_path_args([a for a in args if not _is_switch(a)], policy, cwd)
+        elif cmdsec.get("permissif"):
+            # niveau Auto : tout autre programme ; ses chemins restent contrôlés
             _check_path_args([a for a in args if not _is_switch(a)], policy, cwd)
         else:
             return Verdict(False, f"exécutable non pris en charge : {tokens[0]!r}")
