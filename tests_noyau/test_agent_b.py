@@ -28,6 +28,15 @@ class TestAgentB(unittest.TestCase):
         self.assertGreaterEqual(ctx.compressions, 1)
         self.assertEqual(fini.text, "ok")
 
+    def test_calibrage_sur_le_prompt_du_serveur(self):
+        agent, ctx, _ = make([Reply(content="ok", usage={"prompt_tokens": 5000})])
+        agent.run_turn("bonjour")
+        self.assertGreater(ctx.surcout_outils, 0)      # définitions d'outils comptées
+        # écart serveur - estimation (messages au moment de l'appel), hors outils
+        estime = ctx._total() - 1                      # sans la réponse « ok » (1 jeton)
+        self.assertEqual(ctx.surcout_gabarit, 5000 - estime - ctx.surcout_outils)
+        self.assertEqual(ctx.occupation(), 5000 + 1)   # prompt mesuré + la réponse ajoutée
+
     def test_compress_failed(self):
         agent, ctx, _ = make([Reply(content="x")], n_ctx=50, reserve=0)
         r = agent.run_turn("question " * 500)

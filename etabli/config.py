@@ -9,7 +9,9 @@ DEFAUTS = {
     "agent": {"max_iterations": 120, "max_outils": 300, "max_jetons": 16384,
               "max_jetons_pensee": 24576},
     "contexte": {"reserve_reponse": 4096, "marge": 0.08, "max_jetons_outil": 1800,
-                 "tours_gardes": 4, "max_jetons_piece": 3000},
+                 "tours_gardes": 4, "max_jetons_piece": 3000,
+                 # compaction quand le contexte (messages + outils + gabarit) dépasse cette part du -c
+                 "seuil_compaction": 0.70},
     "calcul": {"python": ""},
     # mémoire de projet entre sessions (state/memoire/, hors de portée du modèle)
     "memoire": {"active": True, "max_caracteres": 6000, "sessions": 5, "max_condense": 60000},

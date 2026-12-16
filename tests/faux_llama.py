@@ -77,6 +77,8 @@ def scenario(payload):
     if systeme.startswith("Tu résumes une session"):          # mémoire : résumé de session
         return ("", "TITRE: Correction de la variance\n## Fait\n- `variance()` corrigée dans `stats.py`.\n"
                     "## Suite\n- Ajouter un test sur une liste vide.", None)
+    if systeme.startswith("Tu compactes"):                     # compaction du contexte
+        return ("", "## Demandes\n- Lire les fichiers du projet.\n## État actuel\n- RÉSUMÉ-DE-COMPACTION.", None)
     if systeme.startswith("Tu tiens à jour la fiche"):         # mémoire : fiche d'état
         return ("", "## Objectif\nBibliothèque de statistiques `stats.py`.\n## Où on en est\n"
                     "Variance corrigée (n - 1).\n## Décisions clés\n- Estimateur sans biais.\n"
@@ -188,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
         journal.append(payload)
         pensee, texte, appel = scenario(payload)
         msgs = payload.get("messages") or [{}]
-        resume = str(msgs[0].get("content", "")).startswith(("Tu résumes", "Tu tiens", "Voici un extrait"))
+        resume = str(msgs[0].get("content", "")).startswith(("Tu résumes", "Tu tiens", "Voici un extrait", "Tu compactes"))
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Connection", "close")
@@ -204,7 +206,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._ev(_chunk(tool_calls=_outil(*appel), finish="tool_calls"))
             else:
                 self._ev(_chunk(finish="stop"))
-            self._ev({"choices": [], "usage": {"completion_tokens": len(_mots(pensee + (texte or ""))) + 8},
+            # prompt_tokens : ~4 caractères par jeton sur tout ce qui est envoyé (messages + outils)
+            invite = len(json.dumps([payload.get("messages"), payload.get("tools")], ensure_ascii=False)) // 4
+            self._ev({"choices": [], "usage": {"completion_tokens": len(_mots(pensee + (texte or ""))) + 8,
+                                               "prompt_tokens": invite},
                       "timings": {"predicted_per_second": 47.0 + (len(journal) % 7)}})
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()

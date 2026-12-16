@@ -292,10 +292,57 @@ class TestTours(unittest.TestCase):
             at.ctx.add_assistant("", tool_calls=[{"id": f"c{k}", "name": "read_file", "arguments": {}}])
             at.ctx.add_tool_result(f"c{k}", "read_file", "x" * 4000)
             at.ctx.add_assistant(f"réponse {k}")
-        r = at.compacter("garder la piste du bug de variance")
+        r = at.compacter("garder la piste du bug de variance", attendre=True)
         self.assertLess(r["apres"], r["avant"])
+        self.assertIn(r["mode"], ("modele", "journal"))
+        msgs = at.ctx.messages()
+        self.assertEqual([m["role"] for m in msgs].count("system"), 1)      # rien au milieu
+        self.assertEqual(msgs[0]["role"], "system")
         self.assertTrue(any(e["type"] == "compaction" for e in at.bus.all()))
         self.assertTrue(any("variance" in str(m.get("content")) for m in at.ctx.messages()))
+
+    def test_compacter_par_le_modele(self):
+        d = dossier_demo()
+        at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())
+        at.ouvrir(d, "r")
+        for k in range(6):
+            at.ctx.add_user(f"question {k}")
+            at.ctx.add_assistant("", tool_calls=[{"id": f"c{k}", "name": "read_file", "arguments": {}}])
+            at.ctx.add_tool_result(f"c{k}", "read_file", "x" * 4000)
+            at.ctx.add_assistant(f"réponse {k}")
+        n = len(faux_llama.journal)
+        r = at.compacter("garder la piste du bug", attendre=True)
+        self.assertEqual(r["mode"], "modele")
+        demande = faux_llama.journal[n]
+        self.assertFalse(demande.get("tools"))                              # résumé sans outils
+        self.assertIn("question 0", demande["messages"][1]["content"])
+        self.assertIn("garder la piste du bug", demande["messages"][1]["content"])
+        systeme = at.ctx.messages()[0]["content"]
+        self.assertIn("RÉSUMÉ-DE-COMPACTION", systeme)
+        self.assertIn("garder la piste du bug", systeme)
+        self.assertNotIn("question 0", "\n".join(str(m.get("content")) for m in at.ctx.messages()))
+        at.oublier()                                                        # /clear efface le résumé
+        self.assertNotIn("RÉSUMÉ-DE-COMPACTION", at.ctx.messages()[0]["content"])
+
+    def test_compaction_automatique_avant_le_seuil(self):
+        d = dossier_demo()
+        at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())
+        at.ouvrir(d, "r")
+        at.choisir_poste("pensee")
+        for k in range(8):
+            at.ctx.add_user(f"question {k} " + "q" * 2000)
+            at.ctx.add_assistant(f"réponse {k} " + "a" * 2000)
+        at.ctx.n_ctx = int(at.ctx.occupation() / 0.65)      # 65 % < 70 % : rien encore
+        self.assertFalse(at.ctx.needs_compression())
+        at.ctx.surcout_gabarit = int(at.ctx.n_ctx * 0.1)    # ce que le serveur compte en plus
+        self.assertTrue(at.ctx.needs_compression())         # 75 % : compaction avant l'appel
+        at.envoyer("dernière question")
+        at._tour.join(timeout=30)
+        evs = [e for e in at.bus.all() if e["type"] == "compaction"]
+        self.assertEqual(len(evs), 1)
+        self.assertEqual(evs[0]["mode"], "modele")
+        self.assertIn("RÉSUMÉ-DE-COMPACTION", faux_llama.journal[-1]["messages"][0]["content"])
+        self.assertIsNotNone(at.ctx.surcout_gabarit)       # recalibré sur la réponse
 
     def test_reessayer(self):
         d = dossier_demo()

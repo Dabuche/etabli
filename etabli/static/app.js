@@ -516,8 +516,9 @@
   function jauge(s) {
     const box = $("#manometre");
     if (!s) { box.textContent = ""; return; }
-    const usable = Math.max(1, Math.round(s.n_ctx * (1 - (s.safety || 0.08))));
-    const sys = Math.max(0, s.prompt_tokens - s.history_tokens - s.tool_tokens);
+    // avec un seuil de compaction : cadran sur tout le contexte (-c), outils et gabarit comptés
+    const usable = s.limite ? Math.max(1, s.n_ctx) : Math.max(1, Math.round(s.n_ctx * (1 - (s.safety || 0.08))));
+    const sys = Math.max(0, s.prompt_tokens - s.history_tokens - s.tool_tokens) + (s.limite ? (s.surcout || 0) : 0);
     const part = (x) => Math.min(100, (x / usable) * 100);
     const pct = Math.min(100, s.used_pct || 0);
     if (!box.firstChild) {
@@ -530,6 +531,7 @@
         const r1 = k % 5 ? 76 : 71, r2 = 81;
         g.appendChild(svg("line", { x1: 115 + r1 * Math.cos(a), y1: 115 - r1 * Math.sin(a), x2: 115 + r2 * Math.cos(a), y2: 115 - r2 * Math.sin(a), class: "mano-grad" }));
       }
+      g.appendChild(svg("line", { x1: 115, y1: 115 - 68, x2: 115, y2: 115 - 90, class: "mano-seuil" }));
       const aig = svg("line", { x1: 115, y1: 115, x2: 115, y2: 42, class: "mano-aiguille" });
       g.appendChild(aig);
       g.appendChild(svg("circle", { cx: 115, cy: 115, r: 5, class: "mano-pivot" }));
@@ -549,17 +551,26 @@
     });
     g.querySelector(".mano-aiguille").style.transform = `rotate(${-90 + pct * 1.8}deg)`;
     g.querySelector(".mano-val").textContent = Math.round(pct) + " %";
-    g.querySelector(".mano-sous").textContent = `${fmtK(s.prompt_tokens)} / ${fmtK(usable)} jetons`;
+    const seuil = g.querySelector(".mano-seuil");
+    if (s.limite) {
+      seuil.style.display = "";
+      seuil.style.transform = `rotate(${-90 + Math.min(100, (s.limite / usable) * 100) * 1.8}deg)`;
+      seuil.innerHTML = "";
+      seuil.appendChild(svg("title", {})).textContent = `compaction automatique à ${fmtK(s.limite)} jetons`;
+    } else seuil.style.display = "none";
+    g.querySelector(".mano-sous").textContent = s.limite
+      ? `${fmtK(s.occupation)} / ${fmtK(usable)} · compacte à ${Math.round((s.limite / usable) * 100)} %`
+      : `${fmtK(s.prompt_tokens)} / ${fmtK(usable)} jetons`;
     const lg = $("#jauge-legende");
     lg.textContent = "";
-    [["Consignes", sys, couleurs.sys], ["Conversation", s.history_tokens, couleurs.hist], ["Outils", s.tool_tokens, couleurs.outils], ["Libre", s.free, "var(--trait)"]]
+    [["Consignes", sys, couleurs.sys], ["Conversation", s.history_tokens, couleurs.hist], ["Outils", s.tool_tokens, couleurs.outils], [s.limite ? "Avant compaction" : "Libre", s.free, "var(--trait)"]]
       .forEach(([n, v, c]) => {
         const sp = el("span");
         const i = el("i"); i.style.background = c;
         sp.appendChild(i); sp.appendChild(document.createTextNode(n)); sp.appendChild(el("b", null, fmtK(v)));
         lg.appendChild(sp);
       });
-    if (s.compressions) lg.appendChild(el("span", null, `compressions : ${s.compressions}`));
+    if (s.compressions) lg.appendChild(el("span", null, `compactions : ${s.compressions}${s.resume ? " · résumé gardé" : ""}`));
   }
 
   // ------------------------------------------------------------ cartouche
@@ -1076,10 +1087,19 @@
         break;
       }
       case "regles_oubliees": break;
+      case "compaction_debut": {
+        const d = el("div", "fin-tour compaction-encours");
+        d.style.justifyContent = "center";
+        d.appendChild(el("span", null, "— compaction du contexte : le modèle résume les anciens échanges… —"));
+        fil().appendChild(d);
+        break;
+      }
       case "compaction": {
+        document.querySelectorAll(".compaction-encours").forEach((n) => n.remove());
         const d = el("div", "fin-tour");
         d.style.justifyContent = "center";
-        d.appendChild(el("span", null, `— contexte compacté : ${fmtK(ev.avant)} → ${fmtK(ev.apres)} jetons${ev.consigne ? " · consigne : " + ev.consigne : ""} —`));
+        const MODES = { modele: "résumé par le modèle", journal: "journal sans le modèle", stubs: "anciens résultats d'outils retirés", rien: "rien d'ancien à compacter", echec: "échec" };
+        d.appendChild(el("span", null, `— contexte compacté (${MODES[ev.mode] || ev.mode || "?"}) : ${fmtK(ev.avant)} → ${fmtK(ev.apres)} jetons${ev.consigne ? " · consigne : " + ev.consigne : ""}${ev.erreur ? " · résumé du modèle impossible : " + ev.erreur : ""} —`));
         fil().appendChild(d);
         break;
       }
@@ -1131,7 +1151,7 @@
   const POSTE_IDS = ["atelier", "code", "redaction", "analyse", "pensee"];
   const COMMANDES = [
     { n: "aide", a: "", d: "liste des commandes", f: aideCommandes },
-    { n: "compact", a: "[consigne]", d: "alléger le contexte du modèle (garde la consigne)", f: compacter },
+    { n: "compact", a: "[consigne]", d: "le modèle résume les anciens échanges (garde la consigne)", f: compacter },
     { n: "clear", a: "", d: "nouvelle conversation : le modèle oublie, le fil reste", f: oublier },
     { n: "stop", a: "", d: "arrêter le tour en cours (Échap)", f: arreter },
     { n: "retry", a: "", d: "renvoyer la dernière demande (le tour précédent est oublié)", f: async () => {
@@ -1285,7 +1305,7 @@
            + (e.python.mode === "utiliser" ? (e.python.installer ? " · installation permise" : " · sans installation") : "")],
        ["Poste", (e.postes.find((p) => p.id === e.poste) || {}).nom || e.poste],
        ["Garde", (e.niveaux.find((n) => n.id === e.niveau) || {}).nom || e.niveau],
-       ["Contexte", `${fmtK(j.prompt_tokens)} / ${fmtK(j.n_ctx)} jetons (${Math.round(j.used_pct || 0)} %) · consignes ${fmtK((j.prompt_tokens || 0) - (j.history_tokens || 0) - (j.tool_tokens || 0))} · conversation ${fmtK(j.history_tokens)} · outils ${fmtK(j.tool_tokens)} · fichiers ${fmtK(j.file_tokens)}`],
+       ["Contexte", `${fmtK(j.limite ? j.occupation : j.prompt_tokens)} / ${fmtK(j.n_ctx)} jetons (${Math.round(j.used_pct || 0)} %)${j.limite ? " · compaction à " + fmtK(j.limite) + " · outils et gabarit " + fmtK(j.surcout) : ""}${j.resume ? " · résumé gardé" : ""} · consignes ${fmtK((j.prompt_tokens || 0) - (j.history_tokens || 0) - (j.tool_tokens || 0))} · conversation ${fmtK(j.history_tokens)} · outils ${fmtK(j.tool_tokens)} · fichiers ${fmtK(j.file_tokens)}`],
        ["Réserve / marge", `${fmtK(j.reserve)} réservés à la réponse · ${fmtK(j.free)} libres · ${j.compressions || 0} compression(s)`],
        ["Vitesse", v + (S.lecture && S.lecture.s ? ` (écriture) · lecture ${S.lecture.s.toFixed(0)} jetons/s, ${S.lecture.relus} relus`
          + (S.lecture.pct !== null ? `, ${S.lecture.pct} % repris du cache` : "") : "")],
@@ -1336,7 +1356,8 @@
   async function compacter(consigne) {
     try {
       const r = await post("/api/compacter", { consigne: consigne || "" });
-      toast(`Contexte compacté : ${fmtK(r.avant)} → ${fmtK(r.apres)} jetons`);
+      if (r.lance) toast("Compaction en cours : le modèle résume les anciens échanges…");
+      else toast(`Contexte compacté : ${fmtK(r.avant)} → ${fmtK(r.apres)} jetons`);
     } catch (e) { toast(e.message, true); }
   }
   async function oublier() { try { await post("/api/oublier"); } catch (e) { toast(e.message, true); } }

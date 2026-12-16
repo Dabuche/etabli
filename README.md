@@ -110,7 +110,7 @@ elle donne la vitesse d'écriture, celle de **lecture** du prompt et la part rep
 | **Écritures** | *ordre de modification* : diff complet, tampon VISÉ / REFUSÉ, Alt+V / Alt+R | invite de terminal |
 | **Retour arrière** | registre des modifications, bouton **Restaurer** par fichier | git à la main |
 | **Ce que voit l'IA** | *carte du périmètre* : droits, fichiers lus (●) et modifiés (●), secrets **scellés** (✶) | invisible |
-| **Contexte** | *manomètre* : consignes / conversation / outils / libre, en jetons réels | opaque |
+| **Contexte** | *manomètre* : consignes / conversation / outils / avant compaction, sur tout le `-c`, avec le seuil de compaction marqué | opaque |
 | **Petits modèles** | 5 *postes* : chacun n'expose que 0 à 6 outils et un prompt court | 20+ outils pour tous |
 | **Maths** | outil `calculer` (sympy exact, numpy, figures matplotlib), rendu LaTeX | calcul « de tête » |
 | **Pièces** | glisser-déposer ou **Ctrl+V** d'une capture ; le texte des PDF est joint d'office | chemins à taper |
@@ -270,7 +270,7 @@ cadre (et de celui des sorties de commandes) permet de l'agrandir.
 | Commande | Effet |
 |---|---|
 | `/aide` | liste des commandes |
-| `/compact [consigne]` | allège le contexte du modèle, sans appel au modèle (garde la consigne) |
+| `/compact [consigne]` | le modèle résume les anciens échanges ; les derniers tours restent tels quels (garde la consigne) |
 | `/clear` | nouvelle conversation pour le modèle (le fil reste à l'écran) |
 | `/diagnostic` | pourquoi le modèle est lent : machine, serveur du modèle, bridage de Windows, cache (voir plus haut) |
 | `/retry` | renvoie la dernière demande (le tour précédent est retiré du contexte) |
@@ -357,8 +357,16 @@ En ligne de commande (lecture seule) :
 { "serveur": { "url": "http://127.0.0.1:8083" },
   "interface": { "port": 8787, "navigateur": "app" },
   "agent": { "max_jetons": 16384, "max_jetons_pensee": 24576 },
-  "contexte": { "max_jetons_outil": 1800, "max_jetons_piece": 3000 } }
+  "contexte": { "max_jetons_outil": 1800, "max_jetons_piece": 3000, "seuil_compaction": 0.70 } }
 ```
+**Compaction.** La taille du contexte est lue sur le serveur (le `-c` du lancement), pas fixée
+dans Établi. Quand le contexte réellement occupé dépasse `seuil_compaction` (70 % du `-c` par
+défaut), Établi compacte avant d'envoyer la requête suivante. Le compte inclut les définitions
+d'outils et le gabarit de chat, recalés à chaque réponse sur le nombre de jetons que le serveur
+a vraiment lus. Le modèle résume les anciens échanges (demandes, décisions, fichiers touchés,
+résultats, suite) ; le résumé prend place dans les consignes de tête, les derniers tours et la
+demande en cours restent tels quels. Si le résumé échoue, un journal mécanique le remplace.
+`/clear` efface aussi le résumé.
 `max_jetons` plafonne chaque réponse (raisonnement compris), et jamais au-delà de la place
 libre dans le contexte. Si une réponse est coupée au milieu d'un fichier, le modèle en est
 averti et écrit le fichier en plusieurs fois au lieu de le raccourcir.
@@ -378,6 +386,6 @@ tests_noyau/               276 tests du noyau
 state/                     audit.jsonl, sauvegardes, memoire/ et carte.db (jamais accessibles au modèle)
 ```
 
-Tests : `python -m unittest discover -s tests` (76 tests) puis `python -m unittest discover -s tests_noyau` (278).
+Tests : `python -m unittest discover -s tests` (78 tests) puis `python -m unittest discover -s tests_noyau` (287).
 Démo sans modèle : `python tests\faux_llama.py --port 8099 --demo D:\etabli-demo`, puis
 `START.bat D:\etabli-demo --modele http://127.0.0.1:8099`.

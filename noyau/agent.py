@@ -190,6 +190,10 @@ class Agent:
             if stop_event is not None and stop_event.is_set():
                 reason = "interrupted"
                 break
+            schemas = self.registry.schemas(self.mode) or None
+            # définitions d'outils : envoyées avec chaque requête, comptées dans le seuil
+            self.ctx.surcout_outils = (self.ctx._count(json.dumps(schemas, ensure_ascii=False))
+                                       if schemas else 0)
             # compression avant chaque appel LLM
             if self.ctx.needs_compression():
                 self.ctx.compress()
@@ -201,9 +205,9 @@ class Agent:
             iters += 1
             llm += 1
             try:
+                estime = self.ctx._total()
                 reply = self.client.chat(self.ctx.messages(),
-                                         tools=self.registry.schemas(self.mode)
-                                         or None,
+                                         tools=schemas,
                                          max_tokens=self.max_tokens,
                                          reasoning_effort=self.effort,
                                          stop_event=stop_event)
@@ -214,6 +218,7 @@ class Agent:
                 reason, text = "error", f"ERREUR client : {e}"
                 break
             ctok += int((reply.usage or {}).get("completion_tokens") or 0)
+            self.ctx.calibrer(_prompt_reel(reply), estime)
             if stop_event is not None and stop_event.is_set():
                 reason = "interrupted"
                 text = reply.content or text
@@ -289,6 +294,17 @@ class Agent:
         return AgentResult(text=text, iterations=iters, tool_calls=tcs,
                            stopped_reason=reason, llm_calls=llm,
                            completion_tokens=ctok)
+
+
+def _prompt_reel(reply):
+    """Jetons du prompt comptés par le serveur (usage, sinon timings llama.cpp)."""
+    u = reply.usage if isinstance(reply.usage, dict) else {}
+    t = reply.timings if isinstance(getattr(reply, "timings", None), dict) else {}
+    try:
+        n = int(u.get("prompt_tokens") or 0)
+        return n or int(t.get("prompt_n") or 0) + int(t.get("cache_n") or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 ALL = ("ask", "plan", "code")

@@ -2,10 +2,19 @@
 
 Liste de messages OpenAI ; chaque message porte en plus _tokens et _meta
 (type, clé, outil, résumé court) qui ne sont JAMAIS envoyés par messages().
-Le goal (1re demande utilisateur) n'est jamais compressé. Pas d'appel LLM
-dans compress() : stubs puis « journal compact », avec message explicatif.
+Le goal (1re demande utilisateur) n'est jamais compressé.
+
+Compaction : si `resumeur` est fourni (appel au modèle), les vieux tours sont
+remplacés par un résumé ; sinon (ou s'il échoue) : stubs puis journal mécanique.
+Résumé et décisions vivent dans LE message système de tête (jamais de message
+système au milieu de la conversation : certains gabarits de chat le refusent).
+
+Seuil : avec `seuil` (part de n_ctx), on compte aussi ce qui part au serveur hors
+messages (définitions d'outils, gabarit de chat), mesuré à chaque réponse.
 """
 
+
+import json
 
 IMAGE_TOKENS = 800        # estimation prudente d'une image dans le contexte
 KEEP_IMAGES = 4           # images récentes gardées ; les plus anciennes sont retirées
@@ -22,8 +31,17 @@ def _text_of(content):
 class ContextManager:
     def __init__(self, n_ctx, count_tokens, reserve_response=2048,
                  safety_ratio=0.10, tool_result_max_tokens=1500,
-                 keep_last_turns=4):
+                 keep_last_turns=4, seuil=None):
         self.n_ctx = n_ctx
+        self.seuil = seuil         # part de n_ctx où l'on compacte ; None : ancienne formule
+        self.surcout_outils = 0    # jetons des définitions d'outils (fixé par l'agent)
+        self.surcout_gabarit = None  # écart mesuré serveur - estimation, hors outils
+        self.resumeur = None       # f(échanges, résumé précédent, consigne) -> str
+        self.apres_compression = None  # f(info) : appelée après chaque compaction
+        self.resume = ""           # résumé des échanges compactés (dans le système)
+        self.decisions = []        # décisions et consignes gardées (dans le système)
+        self._system_base = ""
+        self.derniere_compaction = None  # info de la dernière compaction
         self._count_fn = count_tokens
         self.reserve = reserve_response
         self.safety = safety_ratio
@@ -67,15 +85,42 @@ class ContextManager:
 
     # --- API publique : configuration ---
     def set_system(self, text):
-        """Fixe (ou remplace) le message système en tête."""
+        """Fixe (ou remplace) le message système en tête (+ décisions et résumé)."""
+        self._system_base = text or ""
+        self._refresh_system()
+
+    def _system_text(self):
+        t = self._system_base
+        if self.decisions:
+            t += ("\n\n## Décisions et consignes à garder\n"
+                  + "\n".join(f"- {d}" for d in self.decisions))
+        if self.resume:
+            t += ("\n\n## Résumé de la conversation précédente (compactée)\n"
+                  "Les échanges plus anciens ont été remplacés par ce résumé ; "
+                  "relis les fichiers cités si tu as besoin de leur contenu exact.\n"
+                  + self.resume)
+        return t
+
+    def _refresh_system(self):
+        text = self._system_text()
         for m in self._messages:
             if m["_meta"]["type"] == "system":
                 m["content"] = text
                 m["_tokens"] = self._count(text)
                 return
+        if not text:
+            return
         self._push({"role": "system", "content": text}, "system")
         sys_msg = self._messages.pop()          # remise en tête
         self._messages.insert(0, sys_msg)
+
+    def reset(self):
+        """Oublie la conversation : garde le système de base, efface résumé et décisions."""
+        self._messages = [m for m in self._messages if m["_meta"]["type"] == "system"]
+        self._seen_keys = set()
+        self.resume = ""
+        self.decisions = []
+        self._refresh_system()
 
     def set_goal(self, text):
         """Fixe le goal (jamais compressé) ; remplace l'ancien s'il existe."""
@@ -167,9 +212,10 @@ class ContextManager:
         return key in self._seen_keys
 
     def note_decision(self, text):
-        """Note une décision/objectif conservé à travers les compressions."""
-        self._push({"role": "system", "content": f"[décision] {text}"},
-                   "decision", summary=text[:60])
+        """Note une décision/consigne conservée à travers les compactions
+        (dans le message système de tête ; les 20 dernières)."""
+        self.decisions = (self.decisions + [str(text)])[-20:]
+        self._refresh_system()
 
     def messages(self) -> list:
         """Format OpenAI prêt à envoyer : sans _tokens ni _meta."""
@@ -177,9 +223,42 @@ class ContextManager:
                 for m in self._messages]
 
     # --- statistiques et seuil ---
+    def surcout(self) -> int:
+        """Jetons envoyés hors messages : définitions d'outils + gabarit de chat
+        (mesuré sur la dernière réponse du serveur, sinon ~6 par message)."""
+        gab = (self.surcout_gabarit if self.surcout_gabarit is not None
+               else 6 * len(self._messages))
+        return max(0, int(self.surcout_outils) + int(gab))
+
+    def calibrer(self, prompt_reel, estime):
+        """Après une réponse : `prompt_reel` jetons comptés par le serveur pour
+        un prompt estimé à `estime` (messages seuls). L'écart, hors outils,
+        est le coût du gabarit de chat, repris dans les seuils suivants."""
+        try:
+            reel = int(prompt_reel or 0)
+        except (TypeError, ValueError):
+            return
+        if reel > 0:
+            self.surcout_gabarit = reel - int(estime) - int(self.surcout_outils)
+
+    def occupation(self) -> int:
+        """Jetons réellement occupés dans le contexte du serveur (estimation)."""
+        return self._total() + self.surcout()
+
+    def limite(self) -> int:
+        """Occupation au-delà de laquelle on compacte."""
+        if self.seuil is None:
+            return int(int(self.n_ctx * (1 - self.safety)) * 0.85) - self.reserve
+        return int(min(self.n_ctx * self.seuil, self.n_ctx - self.reserve))
+
+    def place_libre(self) -> int:
+        """Jetons encore disponibles pour la réponse."""
+        return self.n_ctx - self.occupation() - 256
+
     def stats(self) -> dict:
         """prompt_tokens = history + tool + system (somme cohérente).
-        file_tokens est un sous-ensemble de tool_tokens (outil read_file)."""
+        file_tokens est un sous-ensemble de tool_tokens (outil read_file).
+        surcout : outils + gabarit ; occupation = prompt_tokens + surcout."""
         total = hist = tool = file_ = 0
         for m in self._messages:
             t = m["_tokens"]
@@ -191,18 +270,30 @@ class ContextManager:
                     file_ += t
             elif mtype != "system":
                 hist += t
-        usable = int(self.n_ctx * (1 - self.safety))
+        if self.seuil is None:
+            usable = int(self.n_ctx * (1 - self.safety))
+            occ, free = total, max(0, usable - total)
+            pct = round(total / usable * 100, 1) if usable else 100.0
+        else:
+            occ = total + self.surcout()
+            free = max(0, self.limite() - occ)
+            pct = round(occ / self.n_ctx * 100, 1) if self.n_ctx else 100.0
         return {"n_ctx": self.n_ctx, "prompt_tokens": total,
                 "history_tokens": hist, "tool_tokens": tool,
                 "file_tokens": file_, "reserve": self.reserve,
-                "safety": self.safety, "free": max(0, usable - total),
-                "used_pct": round(total / usable * 100, 1) if usable else 100.0,
-                "compressions": self.compressions}
+                "safety": self.safety, "free": free, "used_pct": pct,
+                "compressions": self.compressions,
+                "surcout": self.surcout(), "occupation": occ,
+                "limite": self.limite(), "seuil": self.seuil,
+                "resume": bool(self.resume)}
 
     def needs_compression(self) -> bool:
-        """prompt_tokens + reserve > (n_ctx * (1 - safety_ratio)) * 0.85"""
-        return self._total() + self.reserve > \
-            int(self.n_ctx * (1 - self.safety)) * 0.85
+        """Ancienne formule (seuil None) : prompt + reserve > n_ctx*(1-safety)*0.85.
+        Avec seuil : occupation (messages + outils + gabarit) > limite()."""
+        if self.seuil is None:
+            return self._total() + self.reserve > \
+                int(self.n_ctx * (1 - self.safety)) * 0.85
+        return self.occupation() > self.limite()
 
     # --- compression (sans appel LLM) ---
     def _groups(self):
@@ -216,64 +307,134 @@ class ContextManager:
                 groups.append([i, i + 1])
         return [tuple(g) for g in groups]
 
-    def compress(self, focus=None) -> str:
-        """Compresse SANS appel LLM. Garde : system, goal, décisions,
-        journal compact précédent, les keep_last_turns derniers tours.
-        Étapes : 1) stubs d'une ligne pour les anciens résultats d'outils ;
-        2) si insuffisant, fusion des vieux tours en « journal compact ».
+    def _transcript(self, msgs, budget):
+        """Texte des vieux échanges pour le résumé, réduit jusqu'à tenir dans
+        `budget` jetons (coupes signalées)."""
+        def coupe(t, n):
+            t = t or ""
+            return t if len(t) <= n else t[:n] + f" […{len(t) - n} caractères coupés]"
+        cap_txt, cap_outil = 6000, 1200
+        while True:
+            lignes = []
+            for m in msgs:
+                mt = m["_meta"]
+                if mt["type"] == "tool":
+                    lignes.append(f"[résultat {mt.get('tool') or 'outil'}] "
+                                  + coupe(_text_of(m.get("content")), cap_outil))
+                elif mt["type"] == "assistant":
+                    bloc = coupe(_text_of(m.get("content")), cap_txt)
+                    for tc in m.get("tool_calls") or []:
+                        f = tc.get("function") if isinstance(tc.get("function"), dict) else tc
+                        args = f.get("arguments")
+                        if not isinstance(args, str):
+                            args = json.dumps(args, ensure_ascii=False)
+                        bloc += f"\n→ appel {f.get('name')}({coupe(args, 300)})"
+                    lignes.append("[assistant] " + bloc.strip())
+                else:
+                    lignes.append("[utilisateur] " + coupe(_text_of(m.get("content")), cap_txt))
+            texte = "\n\n".join(lignes)
+            if cap_txt <= 150 or int(self._count_fn(texte)) <= budget:
+                break
+            cap_txt, cap_outil = cap_txt // 2, cap_outil // 2
+        if int(self._count_fn(texte)) > budget:            # encore trop : on garde la fin
+            garde = max(1000, budget * 3)
+            texte = "[début des échanges coupé]\n" + texte[-garde:]
+        return texte
+
+    def _retirer_cle(self, m):
+        k = m["_meta"].get("key")
+        if k is not None:
+            self._seen_keys.discard(k)     # le contenu n'est plus là : relire doit marcher
+
+    def compress(self, focus=None, force=False) -> str:
+        """Compacte. Garde : système (base, décisions, résumé), goal, la dernière
+        demande de l'utilisateur, les keep_last_turns derniers tours.
+        1) avec `resumeur` : les vieux tours sont résumés par le modèle et retirés ;
+        2) sinon ou en cas d'échec : stubs d'une ligne pour les vieux résultats
+           d'outils, puis (si insuffisant ou `force`) journal mécanique ;
+        3) si c'est encore trop plein : stubs des outils des tours gardés, sauf le dernier.
         Un tool_call assistant et son résultat ne sont jamais séparés.
-        Ajoute un message system explicatif (jamais silencieux) et le retourne.
-        `focus` : consigne optionnelle (/compact <focus>) ajoutée aux décisions.
-        """
+        `focus` : consigne (/compact <consigne>) gardée parmi les décisions.
+        Retourne un texte explicatif ; apres_compression(info) est appelée."""
         if focus:
             self.note_decision(f"consigne /compact : {focus}")
+        avant = self.occupation()
         msgs = self._messages
         groups = self._groups()
-        # derniers tours à conserver
         keep_n = min(self.keep_last_turns, len(groups))
         cutoff = groups[-keep_n][0] if groups else len(msgs)
-        old = msgs[:cutoff]
-        protected = ("system", "goal", "decision", "journal", "notice")
-        # étape 1 : stubs des anciens résultats d'outils
-        for m in old:
-            if m["_meta"]["type"] == "tool":
-                tool = m["_meta"].get("tool") or "outil"
-                m["content"] = f"[{tool} : ancien résultat retiré]"
-        self._recount()
-        merged = False
-        # étape 2 : si insuffisant, fusion des vieux tours en journal compact
-        if self.needs_compression():
-            lignes = []
+        users = [i for i, m in enumerate(msgs) if m["_meta"]["type"] == "user"]
+        derniere = users[-1] if users and users[-1] < cutoff else None
+        protected = ("system", "goal")
+        old = [m for i, m in enumerate(msgs[:cutoff])
+               if m["_meta"]["type"] not in protected and i != derniere]
+        mode, erreur = None, None
+
+        def retirer():
+            ids = {id(m) for m in old}
             for m in old:
-                mt = m["_meta"]
-                if mt["type"] in protected:
-                    continue
-                if mt["type"] == "tool":
-                    lignes.append(f"- résultat {mt.get('tool')} : "
-                                  f"{mt.get('summary', '')}")
-                else:
-                    role = "assistant" if mt["type"] == "assistant" else "utilisateur"
-                    lignes.append(f"- {role} : {_text_of(m.get('content'))[:80]}")
-            journal = {"role": "system",
-                       "content": "Journal compact des échanges précédents :\n"
-                                  + "\n".join(lignes),
-                       "_meta": {"type": "journal", "key": None, "tool": None,
-                                 "summary": "journal compact", "turn": -1},
-                       "_tokens": 0}
-            # retirer les vieux messages non protégés, insérer le journal
-            kept = [m for i, m in enumerate(msgs)
-                    if m["_meta"]["type"] in protected or i >= cutoff]
-            insert_at = len([m for m in msgs[:cutoff]
-                             if m["_meta"]["type"] in protected])
-            kept.insert(insert_at, journal)
-            self._messages = kept
-            merged = True
+                self._retirer_cle(m)
+            self._messages = [m for m in self._messages if id(m) not in ids]
+
+        if old and self.resumeur is not None:
+            budget = int(max(1000, min(self.n_ctx * 0.6, self.n_ctx - 6000)))
+            try:
+                texte = str(self.resumeur(self._transcript(old, budget),
+                                          self.resume, focus or "") or "").strip()
+                if not texte:
+                    raise ValueError("résumé vide")
+                self.resume = texte
+                retirer()
+                mode = "modele"
+            except Exception as e:  # noqa: BLE001 - repli mécanique, jamais d'échec sec
+                erreur = str(e) or e.__class__.__name__
+        if mode is None and old:
+            for m in old:
+                if m["_meta"]["type"] == "tool":
+                    tool = m["_meta"].get("tool") or "outil"
+                    self._retirer_cle(m)
+                    m["content"] = f"[{tool} : ancien résultat retiré]"
             self._recount()
-        texte = ("[Contexte compressé sans appel LLM : anciens résultats "
-                 "d'outils remplacés par des stubs"
-                 + (" et vieux tours fusionnés en journal compact" if merged else "")
-                 + " ; system, goal, décisions et derniers tours conservés.]")
-        self._push({"role": "system", "content": texte}, "notice",
-                   summary="compression")
+            mode = "stubs"
+            if force or self.needs_compression():
+                lignes = []
+                for m in old:
+                    mt = m["_meta"]
+                    if mt["type"] == "tool":
+                        lignes.append(f"- résultat {mt.get('tool')} : {mt.get('summary', '')}")
+                    else:
+                        role = "assistant" if mt["type"] == "assistant" else "utilisateur"
+                        lignes.append(f"- {role} : {_text_of(m.get('content'))[:300]}")
+                journal = "Journal compact des échanges (sans résumé du modèle) :\n" + "\n".join(lignes)
+                self.resume = ((self.resume + "\n\n") if self.resume else "") + journal
+                if len(self.resume) > 12000:
+                    self.resume = "[début coupé]\n" + self.resume[-12000:]
+                retirer()
+                mode = "journal"
+        self._refresh_system()
+        self._recount()
+        if self.needs_compression():
+            groups = self._groups()
+            last = groups[-1][0] if groups else len(self._messages)
+            for m in self._messages[:last]:
+                if m["_meta"]["type"] == "tool" and "ancien résultat retiré" not in (m.get("content") or ""):
+                    self._retirer_cle(m)
+                    m["content"] = f"[{m['_meta'].get('tool') or 'outil'} : ancien résultat retiré]"
+            self._recount()
         self.compressions += 1
+        apres = self.occupation()
+        noms = {"modele": "vieux échanges résumés par le modèle",
+                "journal": "vieux échanges fusionnés en journal (sans le modèle)",
+                "stubs": "anciens résultats d'outils retirés",
+                None: "rien d'ancien à compacter"}
+        texte = (f"[Contexte compacté : {noms[mode]} ; système, décisions et "
+                 "derniers tours conservés.]")
+        info = {"avant": avant, "apres": apres, "mode": mode or "rien",
+                "erreur": erreur, "consigne": focus or "", "texte": texte}
+        self.derniere_compaction = info
+        if self.apres_compression is not None:
+            try:
+                self.apres_compression(info)
+            except Exception:  # noqa: BLE001
+                pass
         return texte

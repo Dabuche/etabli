@@ -292,6 +292,7 @@ kbd {
 .mano-seg { fill: none; stroke-width: 14; transition: stroke-dasharray .6s var(--ease); }
 .mano-grad { stroke: var(--encre-3); stroke-width: 1; }
 .mano-aiguille { stroke: var(--vermillon); stroke-width: 2.2; stroke-linecap: round; transition: transform .8s cubic-bezier(.3, 1.6, .5, 1); transform-origin: 115px 115px; }
+.mano-seuil { stroke: var(--vermillon); stroke-width: 3; stroke-dasharray: 3 2; opacity: .75; transform-origin: 115px 115px; }
 .mano-pivot { fill: var(--encre); }
 .mano-val { font: 600 22px var(--mono); fill: var(--encre); text-anchor: middle; }
 .mano-sous { font: 10px var(--sans); fill: var(--encre-3); text-anchor: middle; letter-spacing: .14em; text-transform: uppercase; }
