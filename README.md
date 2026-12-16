@@ -10,6 +10,21 @@ nuit). Chaque geste de l'IA y laisse une trace visible, et vous visez chaque
 
 ![aperçu](docs/apercu-jour.jpg)
 
+> **⚠ Avertissement — outil expérimental, à utiliser à vos risques.**
+> Établi laisse un modèle d'IA lire, écrire des fichiers et lancer des programmes sur votre
+> machine. Un modèle peut se tromper : modifier le mauvais fichier, écraser un contenu, lancer
+> une commande inadaptée. Les garde-fous (périmètre, demandes avant les écritures et les
+> suppressions, sauvegardes avant modification, bouton Restaurer) réduisent ces risques sans
+> les supprimer.
+>
+> - Travaillez sur des dossiers **sauvegardés** ou suivis par **git**, jamais sur des données
+>   uniques et irremplaçables.
+> - Lisez ce que vous visez. Les niveaux **Confiance** et **Auto** exécutent des actions sans
+>   vous les demander : choisissez-les en connaissance de cause.
+> - Établi est fourni gratuitement, « tel quel », sans aucune garantie (voir `LICENSE`).
+>   L'auteur ne peut être tenu responsable d'une perte de données, d'un dommage ou de tout
+>   autre préjudice lié à son utilisation.
+
 ## Installer sur un autre PC, mettre à jour
 
 Il faut [Git pour Windows](https://git-scm.com) et Python 3.10 ou plus récent. Le dépôt est
