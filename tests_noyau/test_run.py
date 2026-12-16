@@ -35,6 +35,17 @@ class Base(unittest.TestCase):
 
 
 class TestRun(Base):
+    def test_suppressions_signalees_a_part(self):
+        from noyau.cmdguard import _scan_source
+        w, bloque = _scan_source("import os, shutil\nos.remove('a')\nshutil.rmtree('d')\n"
+                                 "from pathlib import Path\nPath('x').unlink()\n", {"scan_scripts": "block"})
+        self.assertIsNone(bloque)
+        self.assertIn("suppression : os.remove", w)
+        self.assertIn("suppression : rmtree", w)
+        self.assertIn("suppression : Path.unlink", w)
+        w, _ = _scan_source("print(open('a').read())\n", {"scan_scripts": "block"})
+        self.assertFalse(any(x.startswith("suppression") for x in w))
+
     def test_execution_simple(self):
         self.write("ok.py", "print('bonjour')\n")
         r = run(self.v("python ok.py"), self.ws)

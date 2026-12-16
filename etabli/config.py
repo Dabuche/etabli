@@ -28,7 +28,7 @@ DEFAUTS = {
     "environnements": {},
     "roles": [],               # rôles personnalisés : [{"nom", "consigne", "outils", "glyphe"}]          # dossier (normcase) -> {chemin relatif: "-" | "r" | "rw"}
 }
-NIVEAUX_MEMORISABLES = ("lecture", "prudent", "equilibre")    # « auto » ne se mémorise jamais
+NIVEAUX_MEMORISABLES = ("prudent", "equilibre")    # « confiance » et « auto » ne se mémorisent jamais
 
 
 def _fusion(base, extra, chemin=""):

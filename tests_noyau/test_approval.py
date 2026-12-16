@@ -30,7 +30,7 @@ def mk(level="prudent", *answers):
 
 class TestNiveaux(unittest.TestCase):
     def test_niveaux(self):
-        self.assertEqual(LEVELS, ("lecture", "prudent", "equilibre", "auto"))
+        self.assertEqual(LEVELS, ("lecture", "prudent", "equilibre", "confiance", "auto"))
 
     def test_niveau_invalide(self):
         with self.assertRaises(ValueError):
@@ -61,24 +61,24 @@ class TestNiveaux(unittest.TestCase):
         self.assertFalse(p("command", "c", "python -m unittest"))   # demande -> « non »
         self.assertEqual(len(r.asked), 1)
 
-    def test_auto_commandes_sures_sans_demande(self):
-        p, r = mk("auto")
+    def test_confiance_commandes_sures_sans_demande(self):
+        p, r = mk("confiance")
         for cmd in ("python -m unittest discover -s tests", "python -m pytest -q",
                     "C:\\Python314\\python.exe -m unittest", "pytest tests",
                     "git status", "git diff --stat", "git log -n 3"):
             self.assertTrue(p("command", "c", cmd), cmd)
         self.assertEqual(r.asked, [])
 
-    def test_auto_commande_non_sure_demande(self):
-        p, r = mk("auto", "non", "non", "non", "non", "non")
+    def test_confiance_commande_non_sure_demande(self):
+        p, r = mk("confiance", "non", "non", "non", "non", "non")
         for cmd in ("git commit -m x", "git restore a.py", "git status ; warnings: attention",
-                    "python", "python x.py ; warnings: appel à risque : rmtree",
+                    "python", "python x.py ; warnings: suppression : rmtree",
                     "C:\\v\\python.exe -m pip install pandas ; warnings: réseau : pip"):
             self.assertFalse(p("command", "c", cmd), cmd)
         self.assertEqual(len(r.asked), 6)
 
-    def test_auto_scripts_python_sans_demande(self):
-        p, r = mk("auto")
+    def test_confiance_scripts_python_sans_demande(self):
+        p, r = mk("confiance")
         for cmd in ("python script.py", "python -c print(1)", "python -m pip list",
                     "C:\\v\\.venv\\Scripts\\python.exe etude.py", "ruff check .",
                     "python -m venv .venv", "git ls-files"):
@@ -86,6 +86,31 @@ class TestNiveaux(unittest.TestCase):
         self.assertEqual(r.asked, [])
         self.assertTrue(is_auto_command("black src"))
         self.assertFalse(is_auto_command("curl x"))
+
+    def test_auto_accepte_pip_et_scripts_a_risque(self):
+        p, r = mk("auto")
+        for cmd in ("C:\\v\\python.exe -m pip install pandas ; warnings: réseau : pip",
+                    "python lance.py ; warnings: import à risque : subprocess",
+                    "python x.py", "git status", "ruff check ."):
+            self.assertTrue(p("command", "c", cmd), cmd)
+        for kind in ("create", "edit"):
+            self.assertTrue(p(kind, "t", "d"))
+        self.assertTrue(p("undo", "restaurer a.py", "d"))
+        self.assertEqual(r.asked, [])
+
+    def test_auto_demande_suppressions_et_git_qui_ecrit(self):
+        p, r = mk("auto", "non", "non", "non", "non")
+        self.assertFalse(p("command", "c", "python nettoie.py ; warnings: suppression : os.remove"))
+        self.assertFalse(p("undo", "supprimer le fichier créé a.py", "d"))
+        self.assertFalse(p("command", "c", "git commit -m x"))
+        self.assertFalse(p("command", "c", "git restore a.py"))
+        self.assertEqual(len(r.asked), 4)
+
+    def test_suppression_demandee_a_tous_les_niveaux(self):
+        for niveau in ("equilibre", "confiance"):
+            p, r = mk(niveau, "non")
+            self.assertFalse(p("undo", "supprimer le fichier créé a.py", "d"), niveau)
+            self.assertEqual(len(r.asked), 1)
 
     def test_ask_claude_demande_toujours_meme_en_auto(self):
         p, r = mk("auto", "oui")

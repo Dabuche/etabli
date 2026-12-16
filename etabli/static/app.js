@@ -403,7 +403,8 @@
       S.etat.niveau = id;
       niveaux();
       cartouche();
-      if (id === "auto") toast("Mode Auto : scripts et outils courants s'exécutent sans vous demander. Non mémorisé.");
+      if (id === "confiance") toast("Confiance : fichiers, scripts et outils courants passent sans vous demander. Non mémorisé.");
+      if (id === "auto") toast("Auto : tout ce que la garde laisse passer s'exécute, pip compris ; seules les suppressions vous sont demandées. Non mémorisé.");
     } catch (e) { toast(e.message, true); }
   }
 
@@ -596,7 +597,7 @@
          m.ok ? "" : "ko", m.url, () => (!m.ok && lz.commande && lz.etat !== "chargement") ? lancerMemorise() : sonder());
     cell("Contexte", m.n_ctx ? fmtK(m.n_ctx) + " jetons" : "—");
     cell("Vision", m.vision ? "oui" : "non", m.vision ? "ok" : "");
-    cell("Garde", (e.niveaux.find((n) => n.id === e.niveau) || {}).nom || e.niveau, e.niveau === "auto" ? "ko" : "");
+    cell("Garde", (e.niveaux.find((n) => n.id === e.niveau) || {}).nom || e.niveau, ["confiance", "auto"].includes(e.niveau) ? "ko" : "");
     cell("Réseau", "127.0.0.1 seul ✓", "ok", "Établi ne contacte que le serveur du modèle sur cette machine. Interface servie en local, sans aucune ressource externe.");
     const d = new Date();
     cell("Feuille", `${String(S.numFeuillet).padStart(3, "0")} · ${d.toLocaleDateString("fr-FR")}`, "");
@@ -1257,10 +1258,10 @@
     { n: "diagnostic", a: "", d: "pourquoi le modèle est lent : machine, serveur, bridage de Windows, cache", f: diagnostic },
     ...POSTE_IDS.map((p, k) => ({ n: p, a: "[demande]", d: `onglet ${["Atelier", "Code", "Rédaction", "Analyse", "Pensée"][k]} (Alt+${k + 1}), puis envoie la demande éventuelle`,
                                   f: async (x) => { await choisirPoste(p); if (x) { saisie.value = x; envoyer(); } } })),
-    { n: "niveau", a: "lecture|prudent|equilibre|auto|oublier", d: "niveau de garde ; « oublier » efface les visas pour la session", f: async (x) => {
+    { n: "niveau", a: "prudent|equilibre|confiance|auto|oublier", d: "niveau de garde ; « oublier » efface les visas pour la session", f: async (x) => {
       const n = (x || "").toLowerCase().replace(/é/g, "e");
       if (n === "oublier") { try { await post("/api/oublier-regles"); toast("Visas « pour la session » oubliés"); } catch (e) { toast(e.message, true); } return; }
-      if (!["lecture", "prudent", "equilibre", "auto"].includes(n)) return statut();
+      if (!["prudent", "equilibre", "confiance", "auto"].includes(n)) return statut();
       choisirNiveau(n); } },
     { n: "effort", a: "vif|pose|profond", d: "effort de réflexion (accepte aussi off, low, high)", f: async (x) => {
       const v = { vif: "off", off: "off", pose: "low", "posé": "low", low: "low", profond: "high", high: "high", xhigh: "high" }[(x || "").toLowerCase()];

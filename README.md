@@ -165,10 +165,19 @@ create_file, run_command (les trois derniers restent soumis au niveau de garde).
 
 ### Niveaux de garde
 
-- **Lecture seule** : aucune écriture ni commande.
 - **Prudent** (par défaut) : un ordre à viser pour chaque écriture, commande ou calcul.
 - **Équilibré** : les fichiers et les calculs passent seuls ; les commandes demandent.
-- **Auto** : les scripts Python et les outils courants passent aussi. Ce niveau n'est jamais mémorisé.
+- **Confiance** : les scripts Python, les tests et les outils courants passent aussi ;
+  pip install et les scripts signalés à risque demandent.
+- **Auto** : tout ce que la garde laisse passer s'exécute sans demander, pip install dans un
+  venv et scripts signalés compris. Seules les **suppressions de fichiers** sont demandées
+  (script qui appelle `os.remove`, `rmtree`, `unlink`…, ou annulation d'une création), ainsi
+  que git qui modifie le dépôt et l'appel à Claude.
+
+La garde reste la même à tous les niveaux : exécutables permis, dossiers accordés, pas de
+réseau hors pip, modules réseau bloqués dans les scripts. Une suppression est demandée à tous
+les niveaux. Pour travailler en lecture seule, prenez l'onglet **Analyse** (ou **Pensée**, sans
+outils). Confiance et Auto ne sont jamais mémorisés d'une session à l'autre.
 
 Les **refus durs** ne dépendent pas du niveau : disque système, dossiers
 `Windows`/`Program Files`/`AppData`, `.ssh`, `.aws`, secrets (`.env`, `*.pem`,
@@ -279,7 +288,7 @@ cadre (et de celui des sorties de commandes) permet de l'agrandir.
 | `/atelier`, `/code`, `/redaction`, `/analyse`, `/pensee` `[demande]` | change d'onglet (la conversation continue), puis envoie la demande éventuelle |
 | `/verifier`, `/planifier`, `/resumer`, `/expliquer`, `/relire`, `/retenir` `[précision]` | lance le rôle sur la conversation en cours |
 | `/mode atelier\|code\|…` | idem (ancien `/mode ask\|plan\|code` accepté) |
-| `/niveau lecture\|prudent\|equilibre\|auto\|oublier` | niveau de garde ; `oublier` efface les « viser pour la session » |
+| `/niveau prudent\|equilibre\|confiance\|auto\|oublier` | niveau de garde ; `oublier` efface les « viser pour la session » |
 | `/effort vif\|pose\|profond` | effort de réflexion (accepte aussi off, low, high) |
 | `/think off\|court\|full` | affichage du brouillon (raisonnement) |
 | `/annuler` | restaure la dernière modification de fichier |
@@ -403,6 +412,6 @@ tests_noyau/               276 tests du noyau
 state/                     audit.jsonl, sauvegardes, memoire/ et carte.db (jamais accessibles au modèle)
 ```
 
-Tests : `python -m unittest discover -s tests` (83 tests) puis `python -m unittest discover -s tests_noyau` (296).
+Tests : `python -m unittest discover -s tests` (84 tests) puis `python -m unittest discover -s tests_noyau` (300).
 Démo sans modèle : `python tests\faux_llama.py --port 8099 --demo D:\etabli-demo`, puis
 `START.bat D:\etabli-demo --modele http://127.0.0.1:8099`.

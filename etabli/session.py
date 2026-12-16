@@ -15,7 +15,10 @@ import time
 import uuid
 
 from noyau.agent import Agent
-from noyau.approval import LEVELS, LEVEL_HELP, LEVEL_LABELS, ApprovalPolicy
+from noyau.approval import LEVEL_HELP, LEVEL_LABELS, ApprovalPolicy
+
+# niveaux de garde d'Établi (la lecture seule passe par les onglets Analyse et Pensée)
+LEVELS = ("prudent", "equilibre", "confiance", "auto")
 from noyau.audit import Audit
 from noyau.context import ContextManager
 from noyau.fileops import FileOps
@@ -174,6 +177,8 @@ class Atelier:
         self.droits = "r"
         self.poste = poste_valide(config.get("poste"))
         self.niveau = config.get("niveau", "prudent")
+        if self.niveau not in LEVELS:                    # ancien « lecture » : Prudent
+            self.niveau = "prudent"
         self.effort = None                               # None = celui du poste
         self.agent = self.ctx = self.fileops = self.policy = self.approval = None
         self.pieces = {}                                 # id -> dict
@@ -471,8 +476,6 @@ class Atelier:
         ecrit_qq_part = "w" in self.droits or any(m == "rw" for m in self.policy.exporter().values())
         if not ecrit_qq_part and mode == "code":
             mode = "ask"
-        if self.niveau == "lecture":
-            mode = "ask"
         self.agent.set_mode(mode)
         self.agent.effort = (r["effort"] if r else None) or self.effort or p["effort"]
         cag = self.config["agent"]
@@ -564,7 +567,7 @@ class Atelier:
 
     def _outil_calculer(self, code):
         def demander():
-            if self.niveau in ("equilibre", "auto") or getattr(self, "_calcul_toujours", False):
+            if self.niveau in ("equilibre", "confiance", "auto") or getattr(self, "_calcul_toujours", False):
                 self._auto("calcul", "exécuter un calcul (bac à sable)", code)
                 return True
             choix = self._demander("calcul", "exécuter un calcul (bac à sable)", code)
@@ -939,7 +942,7 @@ class Atelier:
         self.niveau = niveau
         if self.approval is not None:
             self.approval.set_level(niveau)
-            if niveau in ("lecture", "prudent"):
+            if niveau == "prudent":
                 self.approval.forget_rules()
                 self._calcul_toujours = False
             self._appliquer_poste()

@@ -8,15 +8,17 @@ restent intacts quel que soit le niveau."""
 import os
 import shlex
 
-LEVELS = ("lecture", "prudent", "equilibre", "auto")
+LEVELS = ("lecture", "prudent", "equilibre", "confiance", "auto")
 LEVEL_LABELS = {"lecture": "Lecture seule", "prudent": "Prudent",
-                "equilibre": "Équilibré", "auto": "Auto"}
+                "equilibre": "Équilibré", "confiance": "Confiance", "auto": "Auto"}
 LEVEL_HELP = {
     "lecture": "aucune écriture ni commande",
     "prudent": "demande avant chaque écriture et commande",
     "equilibre": "accepte les modifications de fichiers, demande pour les commandes",
-    "auto": "accepte scripts python, tests, outils et lectures git ; "
-            "demande pour pip install, commandes à risque, git qui écrit",
+    "confiance": "accepte fichiers, scripts python, tests, outils et lectures git ; "
+                 "demande pour pip install et les scripts à risque",
+    "auto": "accepte tout ce que la garde laisse passer (fichiers, scripts, pip dans un venv) ; "
+            "demande seulement pour les suppressions de fichiers",
 }
 _FILE_KINDS = ("create", "edit", "undo")
 _GIT_READ = ("status", "diff", "log", "show")
@@ -44,6 +46,26 @@ def is_safe_command(detail):
     if stem == "git":
         return len(argv) >= 2 and argv[1] in _GIT_READ
     return False
+
+
+def _git_writes(detail):
+    """git qui modifie le dépôt (commit, restore, reset…) : demandé même en Auto."""
+    try:
+        argv = shlex.split(str(detail).split(" ; ")[0], posix=False)
+    except Exception:
+        return True
+    if not argv:
+        return True
+    stem = os.path.splitext(os.path.basename(argv[0].strip('"')))[0].lower()
+    return stem == "git" and (len(argv) < 2 or argv[1] not in _GIT_AUTO)
+
+
+def deletes_files(kind, title, detail):
+    """Action qui supprime des fichiers : annulation d'une création, ou script
+    signalé par cmdguard (« suppression : os.remove »…). Toujours demandée."""
+    if kind == "undo" and str(title).startswith("supprimer"):
+        return True
+    return kind == "command" and "suppression :" in str(detail)
 
 
 def is_auto_command(detail):
@@ -120,10 +142,15 @@ class ApprovalPolicy:
         key = self._key(kind, title, detail)
         if key in self._rules:
             return self._auto(kind, title, detail, "règle de session")
-        if self.level in ("equilibre", "auto") and kind in _FILE_KINDS:
+        if deletes_files(kind, title, detail):  # suppression : demandée à tous les niveaux
+            pass
+        elif self.level in ("equilibre", "confiance", "auto") and kind in _FILE_KINDS:
             return self._auto(kind, title, detail, "fichier")
-        if self.level == "auto" and kind == "command" and is_auto_command(detail):
+        elif self.level == "confiance" and kind == "command" and is_auto_command(detail):
             return self._auto(kind, title, detail, "commande validée")
+        elif self.level == "auto" and kind == "command" and not _git_writes(detail):
+            # déjà validée par cmdguard (exécutables, chemins, réseau, venv) : passe
+            return self._auto(kind, title, detail, "commande validée par la garde")
         ans = self._ask(kind, title, detail)
         if ans == "toujours":
             self._rules.append(key)

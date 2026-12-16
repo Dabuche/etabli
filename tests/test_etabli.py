@@ -454,6 +454,18 @@ class TestTours(unittest.TestCase):
         finally:
             fin.set()
 
+    def test_niveaux_de_garde(self):
+        c = cfg()
+        c["niveau"] = "lecture"                          # ancienne préférence : devient Prudent
+        at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), c)
+        self.assertEqual(at.niveau, "prudent")
+        at.ouvrir(dossier_demo(), "rw")
+        self.assertEqual([n["id"] for n in at.etat()["niveaux"]], ["prudent", "equilibre", "confiance", "auto"])
+        with self.assertRaises(ValueError):
+            at.choisir_niveau("lecture")
+        at.choisir_niveau("auto")
+        self.assertEqual(at.approval.level, "auto")
+
     def test_reessayer(self):
         d = dossier_demo()
         at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())

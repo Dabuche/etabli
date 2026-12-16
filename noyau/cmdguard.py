@@ -59,9 +59,13 @@ _GIT_DENY = {
 _SCAN_BLOCK = ("socket", "urllib", "http", "ftplib", "smtplib", "ssl",
                "requests", "ctypes", "winreg")
 _SCAN_WARN_MODS = ("shutil", "subprocess", "importlib")
-_SCAN_WARN_CALLS = ("os.system", "os.remove", "os.unlink", "os.rmdir",
-                    "rmtree", "os.rename", "os.popen", "__import__",
+_SCAN_WARN_CALLS = ("os.system", "os.rename", "os.popen", "__import__",
                     "eval", "exec")
+# appels qui suppriment des fichiers : signalés à part, demandés à tous les niveaux
+_SCAN_DELETE = (("os.remove", r"\bos\.remove\s*\("), ("os.unlink", r"\bos\.unlink\s*\("),
+                ("os.rmdir", r"\bos\.rmdir\s*\("), ("os.removedirs", r"\bos\.removedirs\s*\("),
+                ("rmtree", r"\brmtree\s*\("), ("Path.unlink", r"\.unlink\s*\("),
+                ("Path.rmdir", r"\.rmdir\s*\("), ("send2trash", r"\bsend2trash\b"))
 
 
 class Verdict:
@@ -199,6 +203,9 @@ def _scan_source(src: str, security):
             pat = rf"\b{re.escape(call)}\s*\("
         if re.search(pat, src):
             warnings.append(f"appel à risque : {call}")
+    for nom, pat in _SCAN_DELETE:
+        if re.search(pat, src):
+            warnings.append(f"suppression : {nom}")
     if warnings:
         warnings.append("analyse statique = garde-fou « meilleur effort », pas un bac à sable")
     return warnings, None
