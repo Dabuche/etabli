@@ -633,7 +633,7 @@ class Atelier:
                     self.ctx.flush_images()
                     self.ctx.__dict__.pop("add_user", None)
                 self.ctx.add_user = add_user_avec_images
-            self._avant_tour = list(self.ctx._messages)        # pour /retry
+            self._avant_tour = self.ctx.instantane()           # pour /retry (résumé compris)
             res = self.agent.run_turn(message, stop_event=self._stop)
             self.bus.publish("fin", raison=res.stopped_reason, texte=res.text if res.stopped_reason != "done" else "",
                              iterations=res.iterations, outils=res.tool_calls,
@@ -711,8 +711,7 @@ class Atelier:
             raise ValueError("un tour est en cours")
         avant = getattr(self, "_avant_tour", None)
         if avant is not None:
-            self.ctx._messages = list(avant)
-            self.ctx._recount()
+            self.ctx.restaurer(avant)
         self.bus.publish("reessai", texte=dernier[0])
         self.envoyer(*dernier)
 
