@@ -441,4 +441,4 @@ Démo sans modèle : `python tests\faux_llama.py --port 8099 --demo D:\etabli-de
 ## Licence
 
 MIT (voir `LICENSE`) : libre de réutiliser, modifier et redistribuer, en gardant la mention
-de copyright. KaTeX, fourni dans `etabli/static/vendor/`, garde sa propre licence MIT.
+de copyright. KaTeX, fourni dans `etabli/static/vendor/`, garde sa propre licence MIT (`KATEX-LICENSE.txt`).
