@@ -350,6 +350,7 @@ class TestTours(unittest.TestCase):
         fin = threading.Event()
         at._tour = threading.Thread(target=fin.wait, daemon=True)
         at._tour.start()
+        at._accepte_file = True
         return fin
 
     def test_message_pendant_le_tour_mis_en_file(self):
@@ -386,7 +387,8 @@ class TestTours(unittest.TestCase):
             self.assertTrue(at.parler("ça avance ?")["aparte"])
             at._aparte_fil.join(timeout=20)
             demande = faux_llama.journal[n]
-            self.assertFalse(demande.get("tools"))
+            # mêmes outils que l'agent : le début du prompt reste identique (cache du serveur)
+            self.assertEqual(demande.get("tools"), at.agent.registry.schemas(at.agent.mode))
             dernier = demande["messages"][-1]["content"]
             self.assertIn("python entrainer.py", dernier)
             self.assertIn("époque 3/10", dernier)
@@ -405,15 +407,39 @@ class TestTours(unittest.TestCase):
         at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())
         at.ouvrir(d, "r")
         at.choisir_poste("pensee")
+        at._accepte_file = True
         at._file = [{"id": "m1", "texte": "et ensuite ?", "aparte": None}]
-        fini = threading.Thread(target=lambda: None)
-        fini.start()
-        fini.join()
-        at._relancer_file(fini)
+        fin_tour = threading.Thread(target=at._fermer_file)   # fin d'un tour, dans le fil du tour
+        fin_tour.start()
+        fin_tour.join()
+        t0 = time.time()
+        while not (at._tour and at._tour.is_alive()) and time.time() - t0 < 5:
+            time.sleep(0.05)
         at._tour.join(timeout=30)
         tours = [e for e in at.bus.all() if e["type"] == "tour"]
         self.assertEqual((tours[-1]["texte"], tours[-1]["file"]), ("et ensuite ?", True))
         self.assertEqual(at._file, [])
+
+    def test_message_pendant_une_compaction(self):
+        d = dossier_demo()
+        at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())
+        at.ouvrir(d, "r")
+        at.choisir_poste("pensee")
+        for k in range(6):
+            at.ctx.add_user(f"question {k}")
+            at.ctx.add_assistant(f"réponse {k}")
+        faux_llama.DELAI_RESUME = 0.05                 # compaction lente : on a le temps d'écrire
+        try:
+            at.compacter()
+            self.assertEqual(at.parler("et après ?"), {"file": True, "aparte": False})
+            t0 = time.time()
+            while not any(e["type"] == "tour" for e in at.bus.all()) and time.time() - t0 < 30:
+                time.sleep(0.05)
+        finally:
+            faux_llama.DELAI_RESUME = None
+        tours = [e for e in at.bus.all() if e["type"] == "tour"]
+        self.assertEqual((tours[-1]["texte"], tours[-1]["file"]), ("et après ?", True))
+        at._tour.join(timeout=30)
 
     def test_stop_annule_la_file(self):
         d = dossier_demo()

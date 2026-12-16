@@ -669,7 +669,7 @@ class FileOps:
             suivi = self.suivi
             r = cmdguard.run(verdict, cwd=self.workspace, timeout=delai,
                              stop_event=self.stop_event, stop_cmd=self.stop_commande,
-                             suivi=(lambda t: suivi(command, t)) if suivi else None)
+                             suivi=(lambda t, n: suivi(command, t, n)) if suivi else None)
             lines = [f"exit={r['returncode']}"]
             if r["timed_out"]:
                 lines.append(f"(délai de {_duree(delai)} dépassé, processus arrêté ; "

@@ -187,6 +187,7 @@ class Atelier:
         self._role = None
         self._file = []                                  # messages écrits pendant un tour : [{id, texte, aparte}]
         self._file_lock = threading.Lock()
+        self._accepte_file = False                       # un tour (ou une compaction) prend les messages
         self._cmd = None                                 # programme lancé par le modèle, en cours : {cid, commande, debut, sortie}
         self._aparte_fil = None                          # réponse en aparté pendant un programme
         self._forcer = threading.local()
@@ -611,6 +612,8 @@ class Atelier:
             if poste:
                 self.choisir_poste(poste)
             jointes = [self.pieces[i] for i in pieces_ids if i in self.pieces]
+            with self._file_lock:
+                self._accepte_file = True
             self._dernier = (texte, [p["id"] for p in jointes], self.poste, role)
             self._role = role
             self._stop = threading.Event()
@@ -660,9 +663,7 @@ class Atelier:
             if self.ctx is not None:
                 self.ctx.__dict__.pop("add_user", None)      # jamais d'images reportées au tour suivant
             self._publier_jauge()
-            if self._file and not self._stop.is_set():
-                threading.Thread(target=self._relancer_file, args=(threading.current_thread(),),
-                                 name="etabli-file", daemon=True).start()
+            self._fermer_file()
 
     def _preparer_pieces(self, texte, jointes):
         """Joint les pièces au message : images montrées directement (si vision),
@@ -707,19 +708,22 @@ class Atelier:
         """Envoi depuis la saisie : un nouveau tour si le modèle est libre ; sinon le
         message attend et le modèle le lit à sa prochaine étape. Si le modèle attend
         la fin d'un programme, il répond tout de suite en aparté."""
-        if not self.occupe():
-            self.envoyer(texte, pieces_ids, poste, role)
-            return {"file": False}
+        texte_brut = texte
         texte = str(texte or "").strip()
-        if not texte:
-            raise ValueError("message vide")
-        if pieces_ids:
-            raise ValueError("pièces jointes : attendez la fin du tour (le texte seul peut être envoyé)")
-        if len(texte) > 20_000:
-            raise ValueError("message trop long pendant un tour (20 000 caractères au plus)")
         m = {"id": uuid.uuid4().hex[:10], "texte": texte, "aparte": None}
         with self._file_lock:
-            self._file.append(m)
+            en_tour = self._accepte_file
+            if en_tour:
+                if not texte:
+                    raise ValueError("message vide")
+                if pieces_ids:
+                    raise ValueError("pièces jointes : attendez la fin du tour (le texte seul peut être envoyé)")
+                if len(texte) > 20_000:
+                    raise ValueError("message trop long pendant un tour (20 000 caractères au plus)")
+                self._file.append(m)
+        if not en_tour:
+            self.envoyer(texte_brut, pieces_ids, poste, role)
+            return {"file": False}
         self.bus.publish("message_file", mid=m["id"], texte=texte)
         cmd = self._cmd
         if cmd is not None and (self._aparte_fil is None or not self._aparte_fil.is_alive()):
@@ -743,24 +747,29 @@ class Atelier:
             out.append(t)
         return out
 
-    def _relancer_file(self, fil):
-        """Le tour a fini avant de lire des messages : ils deviennent le tour suivant."""
-        fil.join(timeout=60)
+    def _fermer_file(self):
+        """Fin d'un tour ou d'une compaction : plus de file ; les messages non lus
+        deviennent le tour suivant (sauf après /stop, qui les a annulés)."""
         with self._file_lock:
+            self._accepte_file = False
             pris, self._file = self._file, []
-        if not pris:
-            return
+        if pris:
+            threading.Thread(target=self._relancer_file, args=(threading.current_thread(), pris),
+                             name="etabli-file", daemon=True).start()
+
+    def _relancer_file(self, fil, pris):
+        """Le tour a fini avant de lire des messages : ils deviennent le tour suivant."""
+        if fil is not threading.current_thread():
+            fil.join(timeout=60)
         texte = "\n\n".join(m["texte"] for m in pris)
         try:
             self.envoyer(texte, depuis_file=True)
             self.bus.publish("message_lu", ids=[m["id"] for m in pris])
         except ValueError as e:
-            with self._file_lock:
-                self._file = pris + self._file
             self.bus.publish("message_erreur", ids=[m["id"] for m in pris], erreur=str(e))
 
-    def _suivi_commande(self, commande, sortie):
-        """Appelé ~1 fois par seconde pendant un programme lancé par le modèle."""
+    def _suivi_commande(self, commande, sortie, octets=None):
+        """Appelé chaque seconde pendant un programme lancé par le modèle."""
         info = getattr(self._appel_courant, "info", None) or {}
         cid = info.get("cid")
         if self._cmd is None or self._cmd.get("cid") != cid:
@@ -768,7 +777,7 @@ class Atelier:
         self._cmd["sortie"] = sortie[-4000:]
         self.bus.publish("commande_suivi", durable=False, cid=cid, commande=commande[:300],
                          duree=round(time.time() - self._cmd["debut"]), sortie=sortie[-3000:],
-                         octets=len(sortie))
+                         octets=int(octets if octets is not None else len(sortie)))
 
     def arreter_commande(self):
         """Arrête le programme en cours seul ; le modèle reprend avec le résultat."""
@@ -799,11 +808,17 @@ class Atelier:
                 "Réponds brièvement d'après ce que tu sais. Tu ne peux pas appeler d'outil "
                 "maintenant ; ton travail reprendra à la fin du programme, et tu reliras ce "
                 "message à ce moment-là pour en tenir compte.")})
-            r = self.client.chat(msgs, max_tokens=1200, reasoning_effort="off", temperature=0.3,
+            # mêmes définitions d'outils que l'agent : même début de prompt, le cache du
+            # serveur resert (sinon tout le contexte serait relu, ici puis à la reprise)
+            outils = self.agent.registry.schemas(self.agent.mode) or None if self.agent else None
+            r = self.client.chat(msgs, tools=outils, max_tokens=1200, reasoning_effort="off",
+                                 temperature=0.3,
                                  stop_event=self._stop,
                                  on_token=lambda t: self.bus.publish("aparte_jeton", durable=False,
                                                                      mid=m["id"], texte=t))
             texte = (r.content or "").strip()
+            if not texte and r.tool_calls:
+                texte = "(Le modèle voulait agir tout de suite : il le fera à la reprise, après le programme.)"
         except Exception as e:  # noqa: BLE001
             self.bus.publish("aparte", mid=m["id"], texte="", erreur=str(e))
             return
@@ -857,6 +872,8 @@ class Atelier:
             if self.occupe():
                 raise ValueError("un tour est en cours")
             self._stop = threading.Event()
+            with self._file_lock:
+                self._accepte_file = True
             if self._mem_fil is not None:          # le modèle sert d'abord à la compaction
                 self._mem_stop.set()
                 self._mem_reprendre = True
@@ -872,6 +889,7 @@ class Atelier:
                         self._mem_reprendre = False
                         self._mem_planifier(self.workspace)
                     self._publier_jauge()
+                    self._fermer_file()
             if attendre:
                 travail()
                 info = self.ctx.derniere_compaction or {}

@@ -102,7 +102,7 @@ class TestRunCommand(Base):
         fo = self.fo(Approver())
         vus = []
 
-        def suivi(cmd, sortie):
+        def suivi(cmd, sortie, octets):
             vus.append(sortie)
             if "ligne 5" in sortie:
                 fo.stop_commande.set()            # « Arrêter ce programme »
@@ -114,6 +114,22 @@ class TestRunCommand(Base):
         fo.suivi = None
         self.write("court.py", "print('ok')\n")
         self.assertTrue(fo.run_command("python court.py").startswith("exit=0"))   # stop_commande réarmé
+
+    def test_suivi_meme_sans_sortie_et_sortie_bornee(self):
+        self.write("muet.py", "import time\ntime.sleep(3)\n")
+        fo = self.fo(Approver())
+        appels = []
+        fo.suivi = lambda cmd, sortie, octets: appels.append(octets)
+        fo.run_command("python muet.py")
+        self.assertGreaterEqual(len(appels), 2)          # le compteur avance sans sortie
+        # programme très bavard : mémoire et résultat bornés, début et fin gardés
+        self.write("bavard.py", "for i in range(200000):\n    print('ligne', i)\n")
+        fo.suivi = None
+        out = fo.run_command("python bavard.py")
+        self.assertLess(len(out), 9000)
+        self.assertIn("ligne 0", out)
+        self.assertIn("ligne 199999", out)
+        self.assertIn("omis", out)
 
     def test_refus_utilisateur_rien_execute(self):
         self.write("make.py", "open('sortie.txt', 'w').write('x')\n")

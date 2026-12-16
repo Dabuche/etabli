@@ -459,8 +459,9 @@ def run(verdict, cwd, timeout=None, max_output=None, stop_event=None,
         stop_cmd=None, suivi=None) -> dict:
     """Exécute une commande validée. Lève ValueError si verdict.ok est faux.
     `stop_event` (/stop du tour) ou `stop_cmd` (arrêter ce programme seul) levé :
-    le processus et ses enfants sont arrêtés aussitôt. `suivi(sortie)` : appelé
-    ~1 fois par seconde avec la sortie reçue jusque-là (affichage en direct).
+    le processus et ses enfants sont arrêtés aussitôt. `suivi(fin_de_sortie, octets)` :
+    appelé chaque seconde, même sans nouvelle sortie (affichage en direct).
+    Mémoire bornée : début et fin de la sortie seulement (longs programmes bavards).
 
     Retourne {"returncode": int, "output": str, "truncated": bool,
               "timed_out": bool, "stopped": bool}.
@@ -482,7 +483,10 @@ def run(verdict, cwd, timeout=None, max_output=None, stop_event=None,
                             stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             shell=False, creationflags=_NO_WINDOW)
-    morceaux = []
+    garde = max(4096, int(max_output) if max_output and max_output > 0 else 8000)
+    tete, queue_ = bytearray(), bytearray()
+    total = [0]
+    verrou = threading.Lock()
 
     def lire():
         try:
@@ -490,25 +494,37 @@ def run(verdict, cwd, timeout=None, max_output=None, stop_event=None,
                 b = proc.stdout.read1(65536) if hasattr(proc.stdout, "read1") else proc.stdout.read(4096)
                 if not b:
                     return
-                morceaux.append(b)
+                with verrou:
+                    total[0] += len(b)
+                    if len(tete) < garde:
+                        n = garde - len(tete)
+                        tete.extend(b[:n])
+                        b = b[n:]
+                    if b:
+                        queue_.extend(b)
+                        if len(queue_) > garde:
+                            del queue_[:len(queue_) - garde]
         except (OSError, ValueError):
             return
+
+    def fin_de_sortie():
+        with verrou:
+            t = bytes(tete) + bytes(queue_) if total[0] <= 2 * garde else bytes(queue_)
+        return t[-6000:].decode("utf-8", errors="replace")
 
     lecteur = threading.Thread(target=lire, name="cmd-sortie", daemon=True)
     lecteur.start()
     timed_out = stopped = False
     fin = time.monotonic() + timeout
-    vu = -1
     while True:
         try:
             proc.wait(timeout=min(1.0, max(0.05, fin - time.monotonic())))
             break
         except subprocess.TimeoutExpired:
             pass
-        if suivi is not None and len(morceaux) != vu:
-            vu = len(morceaux)
+        if suivi is not None:
             try:
-                suivi(b"".join(morceaux).decode("utf-8", errors="replace"))
+                suivi(fin_de_sortie(), total[0])
             except Exception:  # noqa: BLE001 - l'affichage ne doit jamais casser la commande
                 pass
         if (stop_event is not None and stop_event.is_set()) or \
@@ -530,8 +546,15 @@ def run(verdict, cwd, timeout=None, max_output=None, stop_event=None,
         proc.stdout.close()
     except OSError:
         pass
-    text = b"".join(morceaux).decode("utf-8", errors="replace")
+    reste = total[0] - len(tete)                # octets après le début gardé
+    suite = bytes(queue_[-reste:]) if reste > 0 else b""
+    omis = reste - len(suite)
+    text = tete.decode("utf-8", errors="replace")
+    if omis > 0:
+        text += f"\n[... {omis} octets omis ...]\n"
+    text += suite.decode("utf-8", errors="replace")
     text, truncated = _truncate(text, max_output)
+    truncated = truncated or omis > 0
     return {"returncode": proc.returncode if proc.returncode is not None else -1,
             "output": text, "truncated": truncated, "timed_out": timed_out,
             "stopped": stopped}
