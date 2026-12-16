@@ -299,7 +299,10 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/choisir-dossier":
                 return self._json({"dossier": self._dialogue_dossier(d.get("depart") or "")})
             if route == "/api/envoyer":
-                at.envoyer(d.get("texte"), d.get("pieces") or [], d.get("poste"), d.get("role") or None)
+                r = at.parler(d.get("texte"), d.get("pieces") or [], d.get("poste"), d.get("role") or None)
+                return self._json({"ok": True, **r})
+            if route == "/api/arreter-commande":
+                at.arreter_commande()
                 return self._json({"ok": True})
             if route == "/api/arreter":
                 at.arreter()

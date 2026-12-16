@@ -872,9 +872,93 @@
     S.annots.set(ev.cid, { a, corps, nom: ev.nom, args: ev.args });
     defiler();
   }
+  // ------------------------------------------------------------ pendant un tour
+  function dureeTxt(s) {
+    s = Math.max(0, Math.round(s || 0));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    return h ? `${h} h ${String(m).padStart(2, "0")}` : m ? `${m} min ${String(sec).padStart(2, "0")}` : `${sec} s`;
+  }
+  function suiviCommande(ev) {
+    const x = S.annots.get(ev.cid);
+    if (!x) return;
+    if (!x.live) {
+      const box = el("div", "cmd-live");
+      const tete = el("div", "cmd-live-tete");
+      tete.appendChild(el("span", "cmd-pouls", "●"));
+      const t = el("span", "cmd-duree", "");
+      tete.appendChild(t);
+      const b = el("button", "cmd-stop", "Arrêter ce programme");
+      b.title = "Arrête seulement ce programme ; le modèle reprend avec ce qu'il a produit";
+      b.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try { await post("/api/arreter-commande"); b.disabled = true; b.textContent = "arrêt…"; } catch (er) { toast(er.message, true); }
+      });
+      tete.appendChild(b);
+      box.appendChild(tete);
+      const pre = el("pre", "cmd-sortie", "");
+      box.appendChild(pre);
+      x.a.appendChild(box);
+      x.live = { box, t, pre };
+    }
+    const bas = x.live.pre.scrollHeight - x.live.pre.scrollTop - x.live.pre.clientHeight < 30;
+    x.live.t.textContent = `programme en cours depuis ${dureeTxt(ev.duree)} · ${ev.octets ? fmtK(ev.octets) + " o de sortie" : "aucune sortie pour l'instant"}`;
+    x.live.pre.textContent = ev.sortie || "";
+    if (bas) x.live.pre.scrollTop = x.live.pre.scrollHeight;
+    if (!S.rejeu && document.hidden) document.title = `▶ ${dureeTxt(ev.duree)} — Établi`;
+  }
+  function messageFile(ev) {
+    const page = feuillet();
+    S.segment = null;
+    const d = el("div", "msg-file");
+    const q = el("div", "msg-file-qui");
+    q.appendChild(el("span", null, "Vous, pendant le travail"));
+    const st = el("span", "msg-file-etat", "en attente : lu à la prochaine étape du modèle");
+    q.appendChild(st);
+    d.appendChild(q);
+    d.appendChild(el("div", "msg-file-corps", ev.texte));
+    page.appendChild(d);
+    S.messagesFile = S.messagesFile || new Map();
+    S.messagesFile.set(ev.mid, { d, st });
+    defiler(true);
+  }
+  function etatMessages(ids, txt, cls) {
+    (ids || []).forEach((id) => {
+      const m = S.messagesFile && S.messagesFile.get(id);
+      if (!m) return;
+      m.st.textContent = txt;
+      m.d.classList.add(cls);
+    });
+  }
+  function aparte(ev, fini) {
+    const m = S.messagesFile && S.messagesFile.get(ev.mid);
+    if (!m) return;
+    if (!m.rep) {
+      m.rep = el("div", "aparte");
+      m.rep.appendChild(el("div", "aparte-qui", "Le modèle, en aparté (le programme tourne encore)"));
+      m.repCorps = el("div", "md aparte-corps");
+      m.rep.appendChild(m.repCorps);
+      m.d.appendChild(m.rep);
+      m.repTexte = "";
+    }
+    if (ev.type === "aparte_jeton") { m.repTexte += ev.texte || ""; m.repCorps.textContent = m.repTexte; }
+    if (fini) {
+      m.repCorps.textContent = "";
+      if (ev.erreur) m.repCorps.appendChild(el("p", "explique", "Pas de réponse en aparté : " + ev.erreur));
+      else MD.rendre(ev.texte || m.repTexte, m.repCorps);
+    }
+    defiler();
+  }
+
   function annotationFin(ev) {
     const x = S.annots.get(ev.cid);
     if (!x) return;
+    if (x.live) {
+      x.live.box.classList.add("fini");
+      const b = x.live.box.querySelector(".cmd-stop");
+      if (b) b.remove();
+      x.live.box.querySelector(".cmd-pouls").textContent = "■";
+      x.live.t.textContent = x.live.t.textContent.replace("programme en cours depuis", "programme terminé après");
+    }
     x.a.classList.remove("cours");
     x.a.classList.add(ev.statut);
     const st = x.a.querySelector(".statut");
@@ -1004,8 +1088,12 @@
     S.occupe = v;
     document.body.classList.toggle("occupe", v);
     $("#btn-arret").hidden = !v;
-    $("#btn-envoyer").disabled = v;
     document.querySelectorAll("#roles button").forEach((b) => { b.disabled = v; });
+    // pendant un tour, on peut encore écrire : le message attend la prochaine étape du modèle
+    const zone = $("#saisie");
+    if (zone) zone.placeholder = v
+      ? "Écrire au modèle pendant son travail (lu à sa prochaine étape ; réponse immédiate si un programme tourne)…"
+      : "Décrivez le travail… (Entrée pour envoyer, Maj+Entrée : ligne, / : commandes)";
   }
 
   // ------------------------------------------------------------ pouls (tok/s)
@@ -1062,6 +1150,14 @@
         break;
       }
       case "outil": annotation(ev); break;
+      case "commande_suivi": suiviCommande(ev); break;
+      case "message_file": messageFile(ev); break;
+      case "message_lu": etatMessages(ev.ids, "lu par le modèle", "lu"); break;
+      case "file_annulee": etatMessages(ev.ids, "annulé (arrêt du tour)", "annule"); break;
+      case "message_erreur": etatMessages(ev.ids, "non transmis : " + ev.erreur, "annule"); break;
+      case "aparte_debut": aparte(ev, false); break;
+      case "aparte_jeton": aparte(ev, false); break;
+      case "aparte": aparte(ev, true); break;
       case "outil_fin": annotationFin(ev); break;
       case "demande": ordre(ev, false); break;
       case "vise_auto": ordre(ev, true); break;
@@ -1408,10 +1504,11 @@
   async function envoyer() {
     const texte = saisie.value.trim();
     if (texte.startsWith("/") && !texte.startsWith("//")) { retenir(texte); await executerCommande(texte); return; }
-    if (!texte || S.occupe) return;
+    if (!texte) return;
+    if (S.occupe && S.jointes.length) return toast("Pièces jointes : attendez la fin du tour (le texte seul peut partir)", true);
     retenir(saisie.value.trim());
     try {
-      await post("/api/envoyer", { texte, pieces: S.jointes.map((p) => p.id) });
+      await post("/api/envoyer", { texte, pieces: S.occupe ? [] : S.jointes.map((p) => p.id) });
       saisie.value = "";
       S.jointes = [];
       chipsJointes();

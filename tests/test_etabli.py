@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 import unittest
 import uuid
@@ -343,6 +344,89 @@ class TestTours(unittest.TestCase):
         self.assertEqual(evs[0]["mode"], "modele")
         self.assertIn("RÉSUMÉ-DE-COMPACTION", faux_llama.journal[-1]["messages"][0]["content"])
         self.assertIsNotNone(at.ctx.surcout_gabarit)       # recalibré sur la réponse
+
+    def _occupe_factice(self, at):
+        """Un « tour » qui dure tant que l'événement n'est pas levé."""
+        fin = threading.Event()
+        at._tour = threading.Thread(target=fin.wait, daemon=True)
+        at._tour.start()
+        return fin
+
+    def test_message_pendant_le_tour_mis_en_file(self):
+        d = dossier_demo()
+        at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())
+        at.ouvrir(d, "r")
+        fin = self._occupe_factice(at)
+        try:
+            r = at.parler("où en es-tu ?")
+            self.assertEqual(r, {"file": True, "aparte": False})          # pas de programme : pas d'aparté
+            with self.assertRaises(ValueError):
+                at.parler("avec pièce", ["p1"])
+            lus = at._lire_file()
+            self.assertEqual(lus, ["[Message de l'utilisateur pendant ton travail] où en es-tu ?"])
+            self.assertEqual(at._lire_file(), [])
+            types = [e["type"] for e in at.bus.all()]
+            self.assertIn("message_file", types)
+            self.assertIn("message_lu", types)
+        finally:
+            fin.set()
+
+    def test_aparte_pendant_un_programme(self):
+        d = dossier_demo()
+        at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())
+        at.ouvrir(d, "r")
+        at.ctx.add_user("lance l'entraînement")
+        at.ctx.add_assistant("", tool_calls=[{"id": "c1", "type": "function",
+                                              "function": {"name": "run_command", "arguments": "{}"}}])
+        at._cmd = {"cid": "x", "commande": "python entrainer.py", "debut": time.time() - 90,
+                   "sortie": "époque 3/10 perte 0.41"}
+        fin = self._occupe_factice(at)
+        try:
+            n = len(faux_llama.journal)
+            self.assertTrue(at.parler("ça avance ?")["aparte"])
+            at._aparte_fil.join(timeout=20)
+            demande = faux_llama.journal[n]
+            self.assertFalse(demande.get("tools"))
+            dernier = demande["messages"][-1]["content"]
+            self.assertIn("python entrainer.py", dernier)
+            self.assertIn("époque 3/10", dernier)
+            self.assertIn("ça avance ?", dernier)
+            # l'appel d'outil sans résultat n'est pas envoyé
+            self.assertFalse(any(m.get("tool_calls") for m in demande["messages"]))
+            ev = [e for e in at.bus.all() if e["type"] == "aparte"][-1]
+            self.assertIn("APARTE-OK", ev["texte"])
+            # le modèle relira le message et sa réponse à sa prochaine étape
+            self.assertIn("déjà répondu en aparté", at._lire_file()[0])
+        finally:
+            fin.set()
+
+    def test_file_relancee_apres_le_tour(self):
+        d = dossier_demo()
+        at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())
+        at.ouvrir(d, "r")
+        at.choisir_poste("pensee")
+        at._file = [{"id": "m1", "texte": "et ensuite ?", "aparte": None}]
+        fini = threading.Thread(target=lambda: None)
+        fini.start()
+        fini.join()
+        at._relancer_file(fini)
+        at._tour.join(timeout=30)
+        tours = [e for e in at.bus.all() if e["type"] == "tour"]
+        self.assertEqual((tours[-1]["texte"], tours[-1]["file"]), ("et ensuite ?", True))
+        self.assertEqual(at._file, [])
+
+    def test_stop_annule_la_file(self):
+        d = dossier_demo()
+        at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())
+        at.ouvrir(d, "r")
+        fin = self._occupe_factice(at)
+        try:
+            at.parler("message")
+            at.arreter()
+            self.assertEqual(at._file, [])
+            self.assertTrue(any(e["type"] == "file_annulee" for e in at.bus.all()))
+        finally:
+            fin.set()
 
     def test_reessayer(self):
         d = dossier_demo()

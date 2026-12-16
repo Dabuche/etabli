@@ -37,6 +37,17 @@ class TestAgentB(unittest.TestCase):
         self.assertEqual(ctx.surcout_gabarit, 5000 - estime - ctx.surcout_outils)
         self.assertEqual(ctx.occupation(), 5000 + 1)   # prompt mesuré + la réponse ajoutée
 
+    def test_messages_ecrits_pendant_le_tour(self):
+        agent, ctx, _ = make([Reply(tool_calls=[call("list_files", {})]),
+                              Reply(content="fin")])
+        file = [["où en es-tu ?"]]
+        agent.entrees = lambda: file.pop() if file else []
+        agent.run_turn("liste")
+        msgs = agent.client.calls[1]["messages"]
+        # lu après le résultat d'outil, avant le second appel au modèle
+        self.assertEqual([m["role"] for m in msgs[-3:]], ["assistant", "tool", "user"])
+        self.assertEqual(msgs[-1]["content"], "où en es-tu ?")
+
     def test_compress_failed(self):
         agent, ctx, _ = make([Reply(content="x")], n_ctx=50, reserve=0)
         r = agent.run_turn("question " * 500)

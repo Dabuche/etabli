@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 
 from .policy import Denied
@@ -454,9 +455,12 @@ def _kill_tree(pid: int):
         pass  # le processus est déjà mort ou taskkill indisponible
 
 
-def run(verdict, cwd, timeout=None, max_output=None, stop_event=None) -> dict:
+def run(verdict, cwd, timeout=None, max_output=None, stop_event=None,
+        stop_cmd=None, suivi=None) -> dict:
     """Exécute une commande validée. Lève ValueError si verdict.ok est faux.
-    `stop_event` levé : le processus (et ses enfants) est arrêté aussitôt.
+    `stop_event` (/stop du tour) ou `stop_cmd` (arrêter ce programme seul) levé :
+    le processus et ses enfants sont arrêtés aussitôt. `suivi(sortie)` : appelé
+    ~1 fois par seconde avec la sortie reçue jusque-là (affichage en direct).
 
     Retourne {"returncode": int, "output": str, "truncated": bool,
               "timed_out": bool, "stopped": bool}.
@@ -469,6 +473,7 @@ def run(verdict, cwd, timeout=None, max_output=None, stop_event=None) -> dict:
     if max_output is None:
         max_output = limits.get("max_output_chars", 8000)
     env = _clean_env()
+    env["PYTHONUNBUFFERED"] = "1"          # sortie Python visible au fil de l'eau
     if limits.get("path_prefix"):
         env["PATH"] = os.pathsep.join(list(limits["path_prefix"]) + [env.get("PATH", "")])
     if limits.get("net"):
@@ -477,28 +482,55 @@ def run(verdict, cwd, timeout=None, max_output=None, stop_event=None) -> dict:
                             stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             shell=False, creationflags=_NO_WINDOW)
+    morceaux = []
+
+    def lire():
+        try:
+            while True:
+                b = proc.stdout.read1(65536) if hasattr(proc.stdout, "read1") else proc.stdout.read(4096)
+                if not b:
+                    return
+                morceaux.append(b)
+        except (OSError, ValueError):
+            return
+
+    lecteur = threading.Thread(target=lire, name="cmd-sortie", daemon=True)
+    lecteur.start()
     timed_out = stopped = False
     fin = time.monotonic() + timeout
+    vu = -1
     while True:
         try:
-            # par petits pas : /stop entendu ; relancer communicate ne perd aucune sortie
-            out, _ = proc.communicate(timeout=min(1.0, max(0.05, fin - time.monotonic())))
+            proc.wait(timeout=min(1.0, max(0.05, fin - time.monotonic())))
             break
         except subprocess.TimeoutExpired:
-            if stop_event is not None and stop_event.is_set():
-                stopped = True
-            elif time.monotonic() >= fin:
-                timed_out = True
-            else:
-                continue
+            pass
+        if suivi is not None and len(morceaux) != vu:
+            vu = len(morceaux)
+            try:
+                suivi(b"".join(morceaux).decode("utf-8", errors="replace"))
+            except Exception:  # noqa: BLE001 - l'affichage ne doit jamais casser la commande
+                pass
+        if (stop_event is not None and stop_event.is_set()) or \
+                (stop_cmd is not None and stop_cmd.is_set()):
+            stopped = True
+        elif time.monotonic() >= fin:
+            timed_out = True
+        else:
+            continue
         _kill_tree(proc.pid)
         try:
-            out, _ = proc.communicate(timeout=10)
+            proc.wait(timeout=10)
         except Exception:
             proc.kill()
-            out, _ = proc.communicate()
+            proc.wait()
         break
-    text = (out or b"").decode("utf-8", errors="replace")
+    lecteur.join(timeout=5)
+    try:
+        proc.stdout.close()
+    except OSError:
+        pass
+    text = b"".join(morceaux).decode("utf-8", errors="replace")
     text, truncated = _truncate(text, max_output)
     return {"returncode": proc.returncode if proc.returncode is not None else -1,
             "output": text, "truncated": truncated, "timed_out": timed_out,

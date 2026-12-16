@@ -376,6 +376,14 @@ commande en cours. `serveur.timeout_s` (30 min) est le silence maximal toléré 
 modèle, par exemple pendant la lecture d'un très long prompt ; `/stop` reste entendu pendant
 cette attente.
 
+**Pendant un tour.** On peut toujours écrire au modèle : le message attend et le modèle le lit
+à sa prochaine étape (« lu par le modèle »). S'il attend la fin d'un programme, il répond tout
+de suite en aparté, d'après la conversation et les dernières lignes du programme, puis relit
+le message à la reprise. Un message arrivé après la fin du tour devient le tour suivant ;
+`/stop` annule les messages en attente. Un programme lancé par le modèle s'affiche en direct
+(durée, sortie) avec un bouton « Arrêter ce programme », qui l'arrête seul : le modèle reprend
+avec ce que le programme a produit.
+
 `max_jetons` plafonne chaque réponse (raisonnement compris), et jamais au-delà de la place
 libre dans le contexte. Si une réponse est coupée au milieu d'un fichier, le modèle en est
 averti et écrit le fichier en plusieurs fois au lieu de le raccourcir.
@@ -395,6 +403,6 @@ tests_noyau/               276 tests du noyau
 state/                     audit.jsonl, sauvegardes, memoire/ et carte.db (jamais accessibles au modèle)
 ```
 
-Tests : `python -m unittest discover -s tests` (78 tests) puis `python -m unittest discover -s tests_noyau` (293).
+Tests : `python -m unittest discover -s tests` (82 tests) puis `python -m unittest discover -s tests_noyau` (296).
 Démo sans modèle : `python tests\faux_llama.py --port 8099 --demo D:\etabli-demo`, puis
 `START.bat D:\etabli-demo --modele http://127.0.0.1:8099`.

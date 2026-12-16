@@ -185,6 +185,10 @@ class Atelier:
         self._attentes = {}                              # aid -> {"ev": Event, "choix": str}
         self._appel_courant = threading.local()
         self._role = None
+        self._file = []                                  # messages écrits pendant un tour : [{id, texte, aparte}]
+        self._file_lock = threading.Lock()
+        self._cmd = None                                 # programme lancé par le modèle, en cours : {cid, commande, debut, sortie}
+        self._aparte_fil = None                          # réponse en aparté pendant un programme
         self._forcer = threading.local()
         self.nouveau_pc = None                           # compte rendu de etabli.nouveau_pc (au démarrage)
         self.python, self._py_consigne = None, ""        # Python proposé au modèle (etabli.python_env)
@@ -376,6 +380,8 @@ class Atelier:
                            max_iterations=cag["max_iterations"],
                            max_tool_calls=cag["max_outils"], effort="low",
                            max_tokens=cag["max_jetons"])
+        self.agent.entrees = self._lire_file
+        self.fileops.suivi = self._suivi_commande
         reg = self.agent.registry
         self.media = MediaReader(self.fileops, self.ctx, vision=lambda: bool(self.caps.get("vision")))
         reg.register("read_media", MEDIA_SCHEMA, self.media.read_media, ALL_MODES, "read")
@@ -424,6 +430,7 @@ class Atelier:
                 res = orig_call(name, args, mode)
             finally:
                 self._appel_courant.info = None
+                self._cmd = None
             statut = ("refus" if res.startswith("REFUSE") else
                       "erreur" if res.startswith("ERREUR") else "ok")
             extra = getattr(self._appel_courant, "extra", None) or {}
@@ -585,7 +592,7 @@ class Atelier:
     def occupe(self):
         return self._tour is not None and self._tour.is_alive()
 
-    def envoyer(self, texte, pieces_ids=(), poste=None, role=None):
+    def envoyer(self, texte, pieces_ids=(), poste=None, role=None, depuis_file=False):
         if self.agent is None:
             raise ValueError("ouvrez d'abord un dossier")
         texte = str(texte or "").strip()
@@ -610,7 +617,7 @@ class Atelier:
             if self._mem_fil is not None:          # le modèle est à l'utilisateur : résumé coupé, repris après
                 self._mem_stop.set()
                 self._mem_reprendre = True
-            self.bus.publish("tour", texte=texte, poste=self.poste,
+            self.bus.publish("tour", texte=texte, poste=self.poste, file=bool(depuis_file),
                              role=(roles[role]["nom"] if role else None),
                              role_glyphe=(roles[role]["glyphe"] if role else None),
                              pieces=[_piece_publique(p) for p in jointes])
@@ -653,6 +660,9 @@ class Atelier:
             if self.ctx is not None:
                 self.ctx.__dict__.pop("add_user", None)      # jamais d'images reportées au tour suivant
             self._publier_jauge()
+            if self._file and not self._stop.is_set():
+                threading.Thread(target=self._relancer_file, args=(threading.current_thread(),),
+                                 name="etabli-file", daemon=True).start()
 
     def _preparer_pieces(self, texte, jointes):
         """Joint les pièces au message : images montrées directement (si vision),
@@ -683,9 +693,122 @@ class Atelier:
 
     def arreter(self):
         self._stop.set()
+        with self._file_lock:
+            ids, self._file = [m["id"] for m in self._file], []
+        if ids:
+            self.bus.publish("file_annulee", ids=ids)
         for a in list(self._attentes.values()):
             a["choix"] = "non"
             a["ev"].set()
+
+    # ------------------------------------------------------------ pendant un tour
+
+    def parler(self, texte, pieces_ids=(), poste=None, role=None):
+        """Envoi depuis la saisie : un nouveau tour si le modèle est libre ; sinon le
+        message attend et le modèle le lit à sa prochaine étape. Si le modèle attend
+        la fin d'un programme, il répond tout de suite en aparté."""
+        if not self.occupe():
+            self.envoyer(texte, pieces_ids, poste, role)
+            return {"file": False}
+        texte = str(texte or "").strip()
+        if not texte:
+            raise ValueError("message vide")
+        if pieces_ids:
+            raise ValueError("pièces jointes : attendez la fin du tour (le texte seul peut être envoyé)")
+        if len(texte) > 20_000:
+            raise ValueError("message trop long pendant un tour (20 000 caractères au plus)")
+        m = {"id": uuid.uuid4().hex[:10], "texte": texte, "aparte": None}
+        with self._file_lock:
+            self._file.append(m)
+        self.bus.publish("message_file", mid=m["id"], texte=texte)
+        cmd = self._cmd
+        if cmd is not None and (self._aparte_fil is None or not self._aparte_fil.is_alive()):
+            self._aparte_fil = threading.Thread(target=self._aparte, args=(m, dict(cmd)),
+                                                name="etabli-aparte", daemon=True)
+            self._aparte_fil.start()
+        return {"file": True, "aparte": cmd is not None}
+
+    def _lire_file(self):
+        """Pour l'agent, avant chaque appel au modèle : les messages en attente."""
+        with self._file_lock:
+            pris, self._file = self._file, []
+        if not pris:
+            return []
+        self.bus.publish("message_lu", ids=[m["id"] for m in pris])
+        out = []
+        for m in pris:
+            t = f"[Message de l'utilisateur pendant ton travail] {m['texte']}"
+            if m.get("aparte"):
+                t += f"\n(Tu lui as déjà répondu en aparté : {m['aparte'][:800]})"
+            out.append(t)
+        return out
+
+    def _relancer_file(self, fil):
+        """Le tour a fini avant de lire des messages : ils deviennent le tour suivant."""
+        fil.join(timeout=60)
+        with self._file_lock:
+            pris, self._file = self._file, []
+        if not pris:
+            return
+        texte = "\n\n".join(m["texte"] for m in pris)
+        try:
+            self.envoyer(texte, depuis_file=True)
+            self.bus.publish("message_lu", ids=[m["id"] for m in pris])
+        except ValueError as e:
+            with self._file_lock:
+                self._file = pris + self._file
+            self.bus.publish("message_erreur", ids=[m["id"] for m in pris], erreur=str(e))
+
+    def _suivi_commande(self, commande, sortie):
+        """Appelé ~1 fois par seconde pendant un programme lancé par le modèle."""
+        info = getattr(self._appel_courant, "info", None) or {}
+        cid = info.get("cid")
+        if self._cmd is None or self._cmd.get("cid") != cid:
+            self._cmd = {"cid": cid, "commande": commande, "debut": time.time(), "sortie": ""}
+        self._cmd["sortie"] = sortie[-4000:]
+        self.bus.publish("commande_suivi", durable=False, cid=cid, commande=commande[:300],
+                         duree=round(time.time() - self._cmd["debut"]), sortie=sortie[-3000:],
+                         octets=len(sortie))
+
+    def arreter_commande(self):
+        """Arrête le programme en cours seul ; le modèle reprend avec le résultat."""
+        if self.fileops is None or self._cmd is None:
+            raise ValueError("aucun programme en cours")
+        self.fileops.stop_commande.set()
+
+    def _aparte(self, m, cmd):
+        """Réponse immédiate pendant un programme : le modèle est libre, il voit la
+        conversation, l'état du programme et la question ; sans outils."""
+        self.bus.publish("aparte_debut", durable=False, mid=m["id"])
+        try:
+            msgs = self.ctx.messages()
+            # l'appel d'outil en cours n'a pas encore de résultat : on le retire
+            for i in range(len(msgs) - 1, -1, -1):
+                if msgs[i].get("role") == "assistant" and msgs[i].get("tool_calls"):
+                    msgs = msgs[:i]
+                    break
+                if msgs[i].get("role") not in ("tool",):
+                    break
+            minutes = (time.time() - cmd["debut"]) / 60
+            sortie = (cmd.get("sortie") or "").strip()[-2500:] or "(rien pour l'instant)"
+            msgs.append({"role": "user", "content": (
+                "[Aparté : l'utilisateur t'écrit pendant que tu attends la fin d'un programme.]\n"
+                f"Programme en cours : {cmd['commande']}\nDepuis : {minutes:.1f} min\n"
+                f"Dernières lignes de sa sortie :\n<<<\n{sortie}\n>>>\n\n"
+                f"Message de l'utilisateur : {m['texte']}\n\n"
+                "Réponds brièvement d'après ce que tu sais. Tu ne peux pas appeler d'outil "
+                "maintenant ; ton travail reprendra à la fin du programme, et tu reliras ce "
+                "message à ce moment-là pour en tenir compte.")})
+            r = self.client.chat(msgs, max_tokens=1200, reasoning_effort="off", temperature=0.3,
+                                 stop_event=self._stop,
+                                 on_token=lambda t: self.bus.publish("aparte_jeton", durable=False,
+                                                                     mid=m["id"], texte=t))
+            texte = (r.content or "").strip()
+        except Exception as e:  # noqa: BLE001
+            self.bus.publish("aparte", mid=m["id"], texte="", erreur=str(e))
+            return
+        m["aparte"] = texte
+        self.bus.publish("aparte", mid=m["id"], texte=texte)
 
     def oublier(self):
         """Vide l'historique du modèle (le fil reste visible)."""

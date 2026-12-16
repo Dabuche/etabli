@@ -11,6 +11,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 from datetime import datetime
 
 from noyau import cmdguard
@@ -45,6 +46,8 @@ class FileOps:
             self.limits.update(limits)
         self._read_hashes = {}              # chemin réel -> sha256 de la dernière lecture
         self.stop_event = None              # levé par /stop : la commande en cours est arrêtée
+        self.stop_commande = threading.Event()  # « arrêter ce programme » : la commande seule
+        self.suivi = None                   # suivi(commande, sortie) : affichage en direct
 
     # ----- enveloppe commune : jamais d'exception -----
 
@@ -662,14 +665,17 @@ class FileOps:
                 self._log("run_command", command, "rejected")
                 return "REFUSE: commande refusée par l'utilisateur"
             self._log("run_command", command, "approved")
+            self.stop_commande.clear()
+            suivi = self.suivi
             r = cmdguard.run(verdict, cwd=self.workspace, timeout=delai,
-                             stop_event=self.stop_event)
+                             stop_event=self.stop_event, stop_cmd=self.stop_commande,
+                             suivi=(lambda t: suivi(command, t)) if suivi else None)
             lines = [f"exit={r['returncode']}"]
             if r["timed_out"]:
                 lines.append(f"(délai de {_duree(delai)} dépassé, processus arrêté ; "
                              "relance avec timeout_s plus grand si le programme est long)")
             if r.get("stopped"):
-                lines.append("(arrêté à la demande de l'utilisateur)")
+                lines.append("(programme arrêté par l'utilisateur)")
             out = (r["output"] or "").strip()
             if out:
                 lines.append(out)

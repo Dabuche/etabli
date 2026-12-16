@@ -94,7 +94,26 @@ class TestRunCommand(Base):
         t0 = time.time()
         out = fo.run_command("python long.py")
         self.assertLess(time.time() - t0, 8)
-        self.assertIn("arrêté à la demande", out)
+        self.assertIn("arrêté par l'utilisateur", out)
+
+    def test_suivi_en_direct_et_arret_du_programme_seul(self):
+        import threading
+        self.write("bavard.py", "import time\nfor i in range(100):\n    print('ligne', i)\n    time.sleep(0.1)\n")
+        fo = self.fo(Approver())
+        vus = []
+
+        def suivi(cmd, sortie):
+            vus.append(sortie)
+            if "ligne 5" in sortie:
+                fo.stop_commande.set()            # « Arrêter ce programme »
+        fo.suivi = suivi
+        out = fo.run_command("python bavard.py")
+        self.assertIn("programme arrêté par l'utilisateur", out)
+        self.assertTrue(any("ligne 0" in v for v in vus))      # sortie visible pendant l'exécution
+        self.assertNotIn("ligne 99", out)
+        fo.suivi = None
+        self.write("court.py", "print('ok')\n")
+        self.assertTrue(fo.run_command("python court.py").startswith("exit=0"))   # stop_commande réarmé
 
     def test_refus_utilisateur_rien_execute(self):
         self.write("make.py", "open('sortie.txt', 'w').write('x')\n")

@@ -141,6 +141,9 @@ class Agent:
         self.ui = ui
         self.effort = effort
         self.max_tokens = max_tokens
+        # messages de l'utilisateur écrits pendant le tour : () -> [str], lus avant
+        # chaque nouvel appel au modèle (après les résultats d'outils de l'étape)
+        self.entrees = None
         self.hooks = Hooks()
         self.registry = build_registry(fileops, ctx)
         self.registry.hooks = self.hooks
@@ -190,6 +193,9 @@ class Agent:
             if stop_event is not None and stop_event.is_set():
                 reason = "interrupted"
                 break
+            if iters > 0 and self.entrees is not None:
+                for t in self.entrees() or []:
+                    self.ctx.add_user(t)
             schemas = self.registry.schemas(self.mode) or None
             # définitions d'outils : envoyées avec chaque requête, comptées dans le seuil
             self.ctx.surcout_outils = (self.ctx._count(json.dumps(schemas, ensure_ascii=False))

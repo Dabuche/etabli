@@ -633,3 +633,23 @@ kbd {
 .ports { gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--encre-2); margin-top: 6px; }
 .ports input { width: 78px; font: 12.5px var(--mono); padding: 3px 6px; border: 1px solid var(--trait-fort); border-radius: 3px; background: var(--papier); color: var(--encre); }
 .ports .btn { padding: 3px 10px; font-size: 12px; }
+
+/* programme lancé par le modèle : suivi en direct */
+.cmd-live { margin: 6px 0 4px; border: 1px solid var(--trait); border-left: 3px solid var(--laiton); background: var(--fond); }
+.cmd-live-tete { display: flex; align-items: center; gap: 8px; padding: 4px 8px; font: 12px var(--sans); color: var(--encre-3); }
+.cmd-pouls { color: var(--vert); animation: clignote 1.2s infinite; }
+.cmd-live.fini .cmd-pouls { color: var(--encre-3); animation: none; }
+.cmd-stop { margin-left: auto; font: 12px var(--sans); padding: 2px 8px; border: 1px solid var(--vermillon); color: var(--vermillon); background: transparent; border-radius: 3px; cursor: pointer; }
+.cmd-stop:disabled { opacity: .5; cursor: default; }
+.cmd-sortie { margin: 0; padding: 6px 8px; max-height: 220px; overflow: auto; resize: vertical; font: 12px/1.45 var(--mono); white-space: pre-wrap; border-top: 1px solid var(--trait); }
+.cmd-sortie:empty { display: none; }
+/* messages écrits pendant un tour */
+.msg-file { margin: 10px 0; padding: 8px 12px; border-left: 3px solid var(--bleu); background: var(--fond-2); }
+.msg-file-qui { display: flex; gap: 10px; font: 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--encre-3); }
+.msg-file-etat { margin-left: auto; text-transform: none; letter-spacing: 0; font-style: italic; }
+.msg-file.lu .msg-file-etat { color: var(--vert); font-style: normal; }
+.msg-file.annule { opacity: .6; }
+.msg-file-corps { white-space: pre-wrap; margin-top: 4px; color: var(--encre); }
+.aparte { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--trait); }
+.aparte-qui { font: 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--laiton); }
+.aparte-corps { white-space: normal; }

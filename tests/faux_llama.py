@@ -139,6 +139,8 @@ def scenario(payload):
                 "    m = sum(xs) / n\n    s = sum((x - m) ** 2 for x in xs)\n    return s / (n - 1)   # estimateur sans biais\n```\n\n"
                 "La modification est dans le registre : un clic sur **Restaurer** la défait.", None)
 
+    if dernier_user.startswith("[Aparté"):                     # réponse pendant un programme
+        return ("", "APARTE-OK : le calcul tourne encore.", None)
     if not outils:
         return ("Reformulons : on compare deux architectures pour une petite équipe. Les critères : coût "
                 "d'exploitation, vitesse de livraison, isolation des pannes, compétences. Hypothèse : 4 personnes, "
