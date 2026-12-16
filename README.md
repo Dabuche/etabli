@@ -10,6 +10,24 @@ nuit). Chaque geste de l'IA y laisse une trace visible, et vous visez chaque
 
 ![aperçu](docs/apercu-jour.jpg)
 
+## Installer sur un autre PC, mettre à jour
+
+Il faut [Git pour Windows](https://git-scm.com) et Python 3.10 ou plus récent. Le dépôt est
+privé : son propriétaire doit vous y inviter sur GitHub.
+
+```
+git clone https://github.com/COMPTE/etabli.git D:\etabli
+```
+
+Puis, dans `D:\etabli` : `INSTALLER.bat` (modules facultatifs), puis `START.bat`. La première
+connexion à GitHub ouvre une fenêtre de connexion.
+
+**Mettre à jour** : double-cliquez sur **`METTRE-A-JOUR.bat`** (ou `git pull` dans le
+dossier). Vos réglages, la mémoire, la carte et le `.venv` ne sont pas dans git : ils ne sont
+jamais touchés. Si `requirements.txt` a changé, relancez `INSTALLER.bat`. Dans
+`config\security.json`, le chemin du script `ask_claude` (aide externe) est celui du PC
+d'origine : adaptez-le si vous l'utilisez.
+
 ## Démarrer en 30 secondes
 
 1. Double-cliquez sur **`START.bat`**, ou glissez-déposez un dossier dessus.
