@@ -403,6 +403,6 @@ tests_noyau/               276 tests du noyau
 state/                     audit.jsonl, sauvegardes, memoire/ et carte.db (jamais accessibles au modèle)
 ```
 
-Tests : `python -m unittest discover -s tests` (82 tests) puis `python -m unittest discover -s tests_noyau` (296).
+Tests : `python -m unittest discover -s tests` (82 tests) puis `python -m unittest discover -s tests_noyau` (295).
 Démo sans modèle : `python tests\faux_llama.py --port 8099 --demo D:\etabli-demo`, puis
 `START.bat D:\etabli-demo --modele http://127.0.0.1:8099`.
