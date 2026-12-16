@@ -437,3 +437,8 @@ state/                     audit.jsonl, sauvegardes, memoire/ et carte.db (jamai
 Tests : `python -m unittest discover -s tests` (84 tests) puis `python -m unittest discover -s tests_noyau` (304).
 Démo sans modèle : `python tests\faux_llama.py --port 8099 --demo D:\etabli-demo`, puis
 `START.bat D:\etabli-demo --modele http://127.0.0.1:8099`.
+
+## Licence
+
+MIT (voir `LICENSE`) : libre de réutiliser, modifier et redistribuer, en gardant la mention
+de copyright. KaTeX, fourni dans `etabli/static/vendor/`, garde sa propre licence MIT.
