@@ -16,7 +16,7 @@ Il faut [Git pour Windows](https://git-scm.com) et Python 3.10 ou plus récent. 
 privé : son propriétaire doit vous y inviter sur GitHub.
 
 ```
-git clone https://github.com/COMPTE/etabli.git D:\etabli
+git clone https://github.com/Dabuche/etabli.git D:\etabli
 ```
 
 Puis, dans `D:\etabli` : `INSTALLER.bat` (modules facultatifs), puis `START.bat`. La première
