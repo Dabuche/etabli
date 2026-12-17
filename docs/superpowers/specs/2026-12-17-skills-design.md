@@ -17,7 +17,8 @@ modèle qui guide vers un skill efficace.
 - Un skill activé devient une **pastille au-dessus de la zone de saisie** et reste actif sur
   les tours suivants jusqu'au clic sur ✕ (contrairement aux rôles, valables un seul tour).
   Plusieurs skills peuvent être actifs à la fois.
-- Création : « + Nouveau skill » (dans la palette Skills et dans Ctrl+K) ouvre un formulaire
+- Création : bouton « ＋ Nouveau skill » en **première ligne du panneau Skills** (ouvert par
+  le bouton « Skills » de l'en-tête), aussi `/nouveau-skill` et Ctrl+K. Il ouvre un formulaire
   pré-rempli : nom, description « quand l'utiliser », portée (tous les projets / ce projet),
   puis un corps modèle avec les sections *Quand l'utiliser*, *Étapes*, *Règles à respecter*,
   *Format du résultat*, *Exemple*, *Pièges à éviter*, chacune avec une consigne courte en
@@ -29,8 +30,9 @@ modèle qui guide vers un skill efficace.
 ## Ce que voit le modèle
 - Skills actifs : leur corps est ajouté aux consignes système (comme la consigne d'un rôle),
   sous un titre « Skill actif : <nom> », borné en taille (≈ 6000 caractères par skill).
-- Option `skills.proposer_au_modele` (désactivée par défaut, pour ne pas dépenser de jetons
-  à chaque tour) : si elle est activée, les consignes listent les skills disponibles (nom +
+- Option `skills.proposer_au_modele` (**activée par défaut**, décision de l'utilisateur ;
+  désactivable par un interrupteur en bas du panneau Skills, mémorisé dans
+  `config/etabli.json`, et par `/skills auto off|on`) : les consignes listent les skills disponibles (nom +
   description sur une ligne) et le modèle dispose d'un outil en lecture `utiliser_skill(nom)`
   qui charge le corps d'un skill. C'est ainsi que Qwen4 choisit un skill seul.
 
@@ -57,7 +59,8 @@ modèle qui guide vers un skill efficace.
    vaut un tour, réduit les outils et se prête mal à un long texte ; pas de compatibilité
    Claude Code.
 3. Liste toujours présentée au modèle (comme Claude Code) : choix automatique par Qwen4,
-   mais jetons dépensés à chaque appel ; gardée comme option désactivée par défaut.
+   au prix de quelques jetons par skill à chaque appel ; retenue comme option activée par
+   défaut et désactivable (choix de l'utilisateur).
 
 ## Laissé au constructeur
 - Disposition exacte du formulaire et des pastilles (dans le style actuel d'Établi).
