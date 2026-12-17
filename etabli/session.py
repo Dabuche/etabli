@@ -112,11 +112,11 @@ PROMPT_COMPACTION = (
 
 
 def _seuil(v):
-    """Part du contexte où l'on compacte, bornée à [0,3 ; 0,95] (0,70 par défaut)."""
+    """Part du contexte où l'on compacte, bornée à [0,3 ; 0,95] (0,90 par défaut)."""
     try:
         return min(0.95, max(0.30, float(v)))
     except (TypeError, ValueError):
-        return 0.70
+        return 0.90
 
 
 class _FluxClient:

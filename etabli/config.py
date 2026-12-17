@@ -13,7 +13,7 @@ DEFAUTS = {
     "contexte": {"reserve_reponse": 4096, "marge": 0.08, "max_jetons_outil": 1800,
                  "tours_gardes": 4, "max_jetons_piece": 3000,
                  # compaction quand le contexte (messages + outils + gabarit) dépasse cette part du -c
-                 "seuil_compaction": 0.70},
+                 "seuil_compaction": 0.90},
     "calcul": {"python": ""},
     # mémoire de projet entre sessions (state/memoire/, hors de portée du modèle)
     "memoire": {"active": True, "max_caracteres": 6000, "sessions": 5, "max_condense": 60000},

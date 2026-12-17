@@ -331,12 +331,12 @@ class TestTours(unittest.TestCase):
         at.ouvrir(d, "r")
         at.choisir_poste("pensee")
         for k in range(8):
-            at.ctx.add_user(f"question {k} " + "q" * 2000)
-            at.ctx.add_assistant(f"réponse {k} " + "a" * 2000)
-        at.ctx.n_ctx = int(at.ctx.occupation() / 0.65)      # 65 % < 70 % : rien encore
+            at.ctx.add_user(f"question {k} " + "q" * 20000)
+            at.ctx.add_assistant(f"réponse {k} " + "a" * 20000)
+        at.ctx.n_ctx = int(at.ctx.occupation() / 0.85)      # 85 % < 90 % : rien encore
         self.assertFalse(at.ctx.needs_compression())
         at.ctx.surcout_gabarit = int(at.ctx.n_ctx * 0.1)    # ce que le serveur compte en plus
-        self.assertTrue(at.ctx.needs_compression())         # 75 % : compaction avant l'appel
+        self.assertTrue(at.ctx.needs_compression())         # 95 % : compaction avant l'appel
         at.envoyer("dernière question")
         at._tour.join(timeout=30)
         evs = [e for e in at.bus.all() if e["type"] == "compaction"]

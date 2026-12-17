@@ -403,10 +403,10 @@ En ligne de commande (lecture seule) :
 { "serveur": { "url": "http://127.0.0.1:8083" },
   "interface": { "port": 8787, "navigateur": "app" },
   "agent": { "max_jetons": 16384, "max_jetons_pensee": 24576 },
-  "contexte": { "max_jetons_outil": 1800, "max_jetons_piece": 3000, "seuil_compaction": 0.70 } }
+  "contexte": { "max_jetons_outil": 1800, "max_jetons_piece": 3000, "seuil_compaction": 0.90 } }
 ```
 **Compaction.** La taille du contexte est lue sur le serveur (le `-c` du lancement), pas fixée
-dans Établi. Quand le contexte réellement occupé dépasse `seuil_compaction` (70 % du `-c` par
+dans Établi. Quand le contexte réellement occupé dépasse `seuil_compaction` (90 % du `-c` par
 défaut), Établi compacte avant d'envoyer la requête suivante. Le compte inclut les définitions
 d'outils et le gabarit de chat, recalés à chaque réponse sur le nombre de jetons que le serveur
 a vraiment lus. Le modèle résume les anciens échanges (demandes, décisions, fichiers touchés,
