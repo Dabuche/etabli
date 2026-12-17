@@ -196,6 +196,31 @@ personnalisés** : ajoutez-les dans `config/etabli.json`, ils deviennent des bou
 Outils possibles : list_files, read_file, search_files, read_media, calculer, edit_file,
 create_file, run_command (les trois derniers restent soumis au niveau de garde).
 
+### Les skills : des savoir-faire réutilisables (bouton « ✦ Skills » en haut)
+
+Un skill est un fichier `SKILL.md`, au même format que ceux de Claude Code : un en-tête
+(`name`, `description` : quand l'utiliser) puis des instructions en Markdown. Un skill de
+Claude Code se copie tel quel.
+
+- **Où** : `skills/<nom>/SKILL.md` dans le dossier d'Établi (tous les projets) ou
+  `<dossier de travail>/.etabli/skills/<nom>/SKILL.md` (ce projet ; prioritaire à nom égal).
+  Exemple fourni : `skills/exemple-rapport`.
+- **Activer** : bouton « Skills » puis un clic, `/skill nom`, ou Ctrl+K. Le skill actif
+  s'affiche en pastille au-dessus de la zone de saisie et vaut pour toutes les demandes
+  suivantes, jusqu'au ✕, à `/clear` ou au changement de dossier.
+- **Le modèle choisit seul** (activé par défaut) : il voit la liste des skills (nom et
+  description) et charge celui qui convient avec l'outil `utiliser_skill`. Le fil l'indique.
+  Coût : quelques jetons par skill à chaque appel. À couper dans le panneau Skills ou par
+  `/skills auto off`.
+- **Créer** : « ＋ Nouveau skill » en tête du panneau Skills (ou `/nouveau-skill`) ouvre un
+  formulaire pré-rempli : *Quand l'utiliser*, *Étapes*, *Règles à respecter*, *Format du
+  résultat*, *Exemple*, *Pièges à éviter*. « Faire compléter par le modèle » transforme
+  quelques lignes en skill complet, à relire avant d'enregistrer. « ✎ Modifier » dans le
+  même panneau rouvre un skill existant.
+
+Le modèle ne peut pas écrire dans `skills/` (dossier d'Établi) ; un skill de projet n'est
+jamais activé sans vous.
+
 ### Niveaux de garde
 
 - **Prudent** (par défaut) : un ordre à viser pour chaque écriture, commande ou calcul.
@@ -318,6 +343,9 @@ cadre (et de celui des sorties de commandes) permet de l'agrandir.
 | `/aide` | liste des commandes |
 | `/compact [consigne]` | le modèle résume les anciens échanges ; les derniers tours restent tels quels (garde la consigne) |
 | `/clear` | nouvelle conversation pour le modèle (le fil reste à l'écran) |
+| `/skill <nom>` | active un skill (sans nom : le panneau Skills) |
+| `/nouveau-skill` | crée un skill à partir du modèle à remplir |
+| `/skills [auto on\|off]` | le panneau Skills ; `auto` : le modèle peut-il choisir un skill seul |
 | `/diagnostic` | pourquoi le modèle est lent : machine, serveur du modèle, bridage de Windows, cache (voir plus haut) |
 | `/retry` | renvoie la dernière demande (le tour précédent est retiré du contexte) |
 | `/stop` | arrête le tour en cours (Échap) |

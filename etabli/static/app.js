@@ -319,6 +319,7 @@
     if (!(e.pieces || []).length) $("#pieces").appendChild(el("p", "vide", "Glissez ici des images, PDF ou fichiers texte — ou collez une capture (Ctrl+V)."));
     (e.pieces || []).forEach((p) => ajouterPiece(p, false));
     registre();
+    pastillesSkills();
     if (!$("#fil").children.length) videFil();
     $("#saisie").focus();
   }
@@ -342,6 +343,101 @@
   const posteCourant = () => S.etat.postes.find((p) => p.id === S.etat.poste);
 
   // ------------------------------------------------------------ rôles (action ponctuelle)
+  // ------------------------------------------------------------ skills (savoir-faire SKILL.md)
+  function skillsEtat() { return (S.etat && S.etat.skills) || { actifs: [], auto: true }; }
+  function pastillesSkills() {
+    const box = $("#skills-actifs");
+    box.textContent = "";
+    skillsEtat().actifs.forEach((nom) => {
+      const p = box.appendChild(el("span", "skill-pastille"));
+      p.title = "Skill actif : appliqué à chaque demande jusqu'à ce que vous le retiriez";
+      p.appendChild(el("span", "g", "✦"));
+      p.appendChild(document.createTextNode(nom));
+      const x = p.appendChild(el("button", null, "✕"));
+      x.type = "button";
+      x.title = "Retirer ce skill";
+      x.addEventListener("click", () => actionSkill("retirer", { nom }));
+    });
+  }
+  async function actionSkill(action, extra) {
+    try {
+      const r = await post("/api/skills", Object.assign({ action }, extra || {}));
+      if (r && r.actifs) {
+        S.etat.skills = { actifs: r.actifs, auto: r.auto };
+        S.skillsListe = r.disponibles;
+        pastillesSkills();
+      }
+      return r;
+    } catch (e) { toast(e.message, true); return null; }
+  }
+  async function ouvrirSkills() {
+    try { S.skillsListe = (await get("/api/skills")).disponibles; } catch (e) { return toast(e.message, true); }
+    ouvrirPalette("Skills");
+  }
+  async function activerSkill(nom) {
+    if (!nom) return ouvrirSkills();
+    if (await actionSkill("activer", { nom })) toast(`Skill ${nom} actif : il s'applique à vos prochaines demandes`);
+  }
+  async function basculerAutoSkills(arg) {
+    const v = (arg || "").trim().toLowerCase();
+    const active = v === "on" ? true : v === "off" ? false : !skillsEtat().auto;
+    if (await actionSkill("auto", { active }))
+      toast(active ? "Le modèle peut choisir seul un skill (il voit leur liste)" : "Le modèle n'utilise que les skills que vous activez");
+  }
+  async function vueSkill(nom) {
+    let base, ex = null;
+    try { base = await get("/api/skills"); } catch (e) { return toast(e.message, true); }
+    if (nom) { ex = await actionSkill("lire", { nom }); if (!ex) return; }
+    const page = nouveauFeuilletIA();
+    const md = page.appendChild(el("div", "md memoire skill-form"));
+    md.appendChild(el("h3", null, ex ? `Modifier le skill ${ex.nom}` : "Nouveau skill"));
+    md.appendChild(el("p", null, "Remplissez chaque section : des étapes concrètes et des règles précises font un skill efficace. "
+      + "Les commentaires <!-- … --> disent quoi écrire, effacez-les ou laissez-les. Vous pouvez aussi écrire quelques lignes "
+      + "puis « Faire compléter par le modèle »."));
+    const champ = (titre, aide) => { md.appendChild(el("h4", null, titre)); if (aide) md.appendChild(el("p", "skill-aide", aide)); };
+    champ("Nom", "minuscules, chiffres et tirets ; c'est aussi la commande /skill nom (ex. stats-comme-moi)");
+    const iNom = md.appendChild(el("input", "memoire-texte"));
+    iNom.value = ex ? ex.nom : ""; iNom.spellcheck = false; iNom.placeholder = "stats-comme-moi";
+    if (ex) iNom.readOnly = true;
+    champ("Description : quand l'utiliser", "une phrase ; le modèle s'en sert pour décider seul d'appliquer ce skill");
+    const iDesc = md.appendChild(el("input", "memoire-texte"));
+    iDesc.value = ex ? ex.description : ""; iDesc.placeholder = "Analyse statistique d'un jeu de données, à ma façon (pandas, scipy)";
+    champ("Portée", null);
+    const portee = md.appendChild(el("div", "skill-portee"));
+    let choix = ex ? ex.portee : "global";
+    [["global", "Tous les projets"], ["projet", "Ce projet seulement"]].forEach(([v, t]) => {
+      const b = portee.appendChild(el("button", "btn", t));
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(v === choix));
+      if (ex) b.disabled = true;
+      b.addEventListener("click", () => { choix = v; portee.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); });
+    });
+    champ("Instructions", null);
+    const tCorps = md.appendChild(el("textarea", "memoire-texte"));
+    tCorps.value = ex ? ex.corps : base.modele; tCorps.rows = 22; tCorps.spellcheck = true;
+    const barre = md.appendChild(el("div", "memoire-actions"));
+    const bouton = (txt, cls, f) => { const b = barre.appendChild(el("button", "btn" + (cls ? " " + cls : ""), txt)); b.type = "button"; b.addEventListener("click", f); return b; };
+    const enregistrer = async (activer) => {
+      const r = await actionSkill("enregistrer", { nom: iNom.value.trim(), description: iDesc.value, corps: tCorps.value, portee: choix });
+      if (!r) return;
+      toast(`Skill ${r.nom} enregistré (${r.portee === "projet" ? "ce projet" : "tous les projets"})`);
+      if (activer) await activerSkill(r.nom);
+    };
+    bouton("Enregistrer", "btn-plein", () => enregistrer(false));
+    bouton("Enregistrer et activer", "", () => enregistrer(true));
+    const bComp = bouton("Faire compléter par le modèle", "", async () => {
+      bComp.disabled = true; bComp.textContent = "Le modèle écrit…";
+      const r = await actionSkill("completer", { nom: iNom.value.trim(), description: iDesc.value, corps: tCorps.value });
+      bComp.disabled = false; bComp.textContent = "Faire compléter par le modèle";
+      if (!r) return;
+      if (r.description && !iDesc.value.trim()) iDesc.value = r.description;
+      tCorps.value = r.corps;
+      toast("Proposition du modèle : relisez avant d'enregistrer");
+    });
+    S.feuillet = null;
+    defiler(true);
+    (ex ? iDesc : iNom).focus();
+  }
   async function lancerRole(id, texteForce) {
     if (S.occupe) return toast("Un tour est en cours : attendez sa fin (un modèle local fait une chose à la fois)", true);
     const brut = texteForce != null ? texteForce : saisie.value.trim();
@@ -1161,7 +1257,16 @@
         fil().appendChild(d);
         break;
       }
+      case "skill": {
+        if (ev.par !== "modele") break;
+        const d = el("div", "fin-tour");
+        d.style.justifyContent = "center";
+        d.appendChild(el("span", null, `— le modèle applique le skill ${ev.nom} —`));
+        fil().appendChild(d);
+        break;
+      }
       case "oubli": {
+        if (S.etat && S.etat.skills) { S.etat.skills.actifs = []; pastillesSkills(); }
         const d = el("div", "fin-tour");
         d.style.justifyContent = "center";
         d.appendChild(el("span", null, "— mémoire du modèle effacée : le fil reste, le modèle repart de zéro —"));
@@ -1211,6 +1316,9 @@
     { n: "aide", a: "", d: "liste des commandes", f: aideCommandes },
     { n: "compact", a: "[consigne]", d: "le modèle résume les anciens échanges (garde la consigne)", f: compacter },
     { n: "clear", a: "", d: "nouvelle conversation : le modèle oublie, le fil reste", f: oublier },
+    { n: "skill", a: "<nom>", d: "activer un skill (sans nom : la liste)", f: (t) => activerSkill(t.trim()) },
+    { n: "nouveau-skill", a: "", d: "créer un skill à partir du modèle à remplir", f: () => vueSkill() },
+    { n: "skills", a: "[auto on|off]", d: "la liste des skills ; auto on/off : le modèle peut-il en choisir un seul", f: (t) => (t.trim() ? basculerAutoSkills(t.replace(/^auto\s*/i, "")) : ouvrirSkills()) },
     { n: "stop", a: "", d: "arrêter le tour en cours (Échap)", f: arreter },
     { n: "retry", a: "", d: "renvoyer la dernière demande (le tour précédent est oublié)", f: async () => {
       try { await post("/api/reessayer"); } catch (e) { toast(e.message, true); } } },
@@ -1506,6 +1614,13 @@
   function commandes() {
     const c = [];
     const ajoute = (g, t, s, f, d) => c.push({ g, t, s, f, d });
+    ajoute("Skills", "＋ Nouveau skill", "/nouveau-skill", () => vueSkill(), "formulaire pré-rempli : quand l'utiliser, étapes, règles, format, exemple, pièges");
+    const actifs = skillsEtat().actifs;
+    (S.skillsListe || []).forEach((k) => ajoute("Skills", `✦ ${k.nom}${actifs.includes(k.nom) ? "  (actif)" : ""}`,
+      k.portee === "projet" ? "ce projet" : "tous les projets", () => activerSkill(k.nom), k.description));
+    (S.skillsListe || []).forEach((k) => ajoute("Skills", `✎ Modifier ${k.nom}`, "", () => vueSkill(k.nom), ""));
+    ajoute("Skills", `${skillsEtat().auto ? "■" : "□"} Qwen4 choisit seul les skills : ${skillsEtat().auto ? "activé" : "désactivé"}`,
+      "/skills auto", () => basculerAutoSkills(""), "le modèle voit la liste des skills et charge celui qui convient (quelques jetons par skill)");
     (S.etat && S.etat.roles || []).forEach((r) => ajoute("Rôles", `${r.glyphe} ${r.nom}`, "/" + r.id.replace(/^perso-/, ""), () => lancerRole(r.id, saisie.value.trim()), r.aide));
     (S.etat && S.etat.postes || []).forEach((p, k) => ajoute("Onglets", `${p.glyphe} ${p.nom}`, `Alt+${k + 1}`, () => choisirPoste(p.id), p.accroche));
     (S.etat && S.etat.niveaux || []).forEach((n) => ajoute("Niveau de garde", n.nom, "/niveau", () => choisirNiveau(n.id), n.aide));
@@ -1530,6 +1645,8 @@
     const memOn = !S.etat || !S.etat.memoire || S.etat.memoire.active;
     ajoute("Mémoire", memOn ? "Couper la mémoire du projet" : "Activer la mémoire du projet", "",
            () => actionMemoire("activer", { active: !memOn }), memOn ? "plus rien n'est noté ni injecté" : "résumé à la fin des sessions, injecté au début");
+    ajoute("Affichage", "Skills…", "bouton Skills", () => setTimeout(ouvrirSkills, 0), "activer, créer ou modifier un skill");
+    ajoute("Affichage", "Nouveau skill", "/nouveau-skill", () => vueSkill(), "créer un skill à partir du modèle à remplir");
     ajoute("Affichage", "Rôles…", "bouton Rôles", () => setTimeout(() => ouvrirPalette("Rôles"), 0), "vérifier, planifier, résumer, expliquer, relire");
     ajoute("Affichage", "Thème jour / nuit", "◐", () => $("#btn-theme").click());
     ajoute("Affichage", "Liste des commandes « / »", "/aide", aideCommandes);
@@ -1723,11 +1840,12 @@
   function ouvrirPalette(groupe) {
     S.paletteGroupe = typeof groupe === "string" ? groupe : null;      // « Rôles » : seulement les rôles
     $("#palette").hidden = false;
-    $("#palette").classList.toggle("roles-seuls", S.paletteGroupe === "Rôles");
+    $("#palette").classList.toggle("roles-seuls", S.paletteGroupe === "Rôles" || S.paletteGroupe === "Skills");
     const i = $("#palette-in");
     i.value = "";
     i.placeholder = S.paletteGroupe === "Rôles"
       ? "Choisir un rôle… (votre texte en cours sert de précision)"
+      : S.paletteGroupe === "Skills" ? "Choisir un skill à activer, ou en créer un…"
       : "Commande… (onglet, garde, compacter, carnet, modèle…)";
     S.paletteSel = 0;
     listePalette();
@@ -1737,7 +1855,7 @@
   const sansAccent = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   function filtrees() {
     const q = sansAccent($("#palette-in").value);
-    return commandes().filter((c) => (S.paletteGroupe ? c.g === S.paletteGroupe : c.g !== "Rôles")
+    return commandes().filter((c) => (S.paletteGroupe ? c.g === S.paletteGroupe : c.g !== "Rôles" && c.g !== "Skills")
       && (sansAccent(c.t).includes(q) || sansAccent(c.g).includes(q) || sansAccent(c.s).includes(q)));
   }
   function listePalette() {
@@ -1769,6 +1887,7 @@
   }
   $("#btn-palette").addEventListener("click", () => ouvrirPalette());
   $("#btn-roles").addEventListener("click", () => ouvrirPalette("Rôles"));
+  $("#btn-skills").addEventListener("click", ouvrirSkills);
 
   // ============================================================ utilitaires
   function fmtK(n) {

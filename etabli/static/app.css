@@ -510,6 +510,17 @@ kbd {
 .suggestions-cmd li span { color: var(--encre-2); }
 .suggestions-cmd li[aria-selected="true"] { background: var(--encre); color: var(--papier); }
 .suggestions-cmd li[aria-selected="true"] span, .suggestions-cmd li[aria-selected="true"] b i { color: var(--papier); opacity: .8; }
+.skills-actifs { display: flex; gap: 6px; flex-wrap: wrap; }
+.skills-actifs:not(:empty) { margin-bottom: 8px; }
+.skill-pastille { display: inline-flex; align-items: center; gap: 5px; font: 12px var(--sans); color: var(--encre);
+  border: 1px solid var(--vermillon); border-radius: 999px; padding: 1px 4px 1px 9px; background: var(--papier); }
+.skill-pastille .g { color: var(--vermillon); }
+.skill-pastille button { border: 0; background: transparent; cursor: pointer; color: var(--encre-3); padding: 0 4px; font-size: 11px; }
+.skill-pastille button:hover { color: var(--encre); }
+.skill-form input.memoire-texte { padding: 6px 8px; }
+.skill-form .skill-aide { font-size: 12.5px; color: var(--encre-3); margin: -4px 0 6px; }
+.skill-portee { display: flex; gap: 8px; }
+.skill-portee button[aria-pressed="true"] { border-color: var(--encre); color: var(--encre); background: var(--fond-2); }
 .role-tag { font: 11px var(--mono); color: var(--vermillon); border: 1px solid var(--vermillon); border-radius: 3px; padding: 0 5px; }
 .aide-commandes { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; font-size: 14px; margin: 6px 0; }
 .aide-commandes code { font: 13px var(--mono); }
