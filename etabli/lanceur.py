@@ -133,7 +133,7 @@ def sans_quickedit(argv):
         return argv[:-1] + [f"& '{script}'; {argv[-1]}"]
     if argv[0] == "cmd.exe":
         # en arrière-plan (start /b) : cmd remet son propre mode après chaque programme qu'il lance
-        return argv[:2] + [f'start "" /b powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden '
+        return argv[:2] + [f'start "" /b powershell.exe -NoProfile -ExecutionPolicy Bypass '
                            f'-File "{_SANS_QUICKEDIT}" -Duree 90 & {argv[2]}']
     return argv
 

@@ -531,6 +531,8 @@ class TestLanceur(unittest.TestCase):
         cm = sans_quickedit(construire(r"D:\llama.cpp\session.bat"))
         self.assertEqual(cm[:2], ["cmd.exe", "/k"])
         self.assertIn("sans_quickedit.ps1", cm[2])
+        # -WindowStyle Hidden cacherait la console de cmd (le PowerShell partage la même console)
+        self.assertNotIn("Hidden", cm[2])
         self.assertTrue(cm[2].endswith(r"& D:\llama.cpp\session.bat"))
         autre = ["python", "x"]
         self.assertEqual(sans_quickedit(autre), autre)
