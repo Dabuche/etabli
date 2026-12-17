@@ -43,12 +43,14 @@ def cfg():
     c["poste"], c["niveau"] = "atelier", "prudent"   # ni ses préférences
     c["lanceur"] = {"commande": "", "interpreteur": "auto", "env_conda": ""}
     c["memoire"]["active"] = False       # activée seulement dans TestMemoire
+    c["skills"]["proposer_au_modele"] = False   # ni la liste des skills réels (activée dans TestSkills)
     return c
 
 
 def EtabliAPI(*a, **kw):
     """API sans mémoire : aucun résumé en arrière-plan ne vient troubler le journal du faux modèle."""
     kw.setdefault("memoire", False)
+    kw.setdefault("skills", False)
     return _EtabliAPI(*a, **kw)
 
 

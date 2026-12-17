@@ -35,12 +35,14 @@ class Resultat:
 
 class Etabli:
     def __init__(self, dossier, droits="r", poste="analyse", niveau="prudent",
-                 approuver=None, url=None, effort=None, memoire=None):
+                 approuver=None, url=None, effort=None, memoire=None, skills=None):
         cfg = config_mod.charger(RACINE)
         # mémoire de projet : celle de config/etabli.json (active par défaut) ;
         # memoire=False pour des résultats reproductibles (CI)
         if memoire is not None:
             cfg["memoire"]["active"] = bool(memoire)
+        if skills is not None:                   # skills=False : le modèle ne voit pas leur liste
+            cfg["skills"]["proposer_au_modele"] = bool(skills)
         if url:
             cfg["serveur"]["url"] = url
             config_mod.valider(cfg)
