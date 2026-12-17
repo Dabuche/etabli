@@ -344,13 +344,6 @@ kbd {
 .fil-vide { max-width: 640px; margin: 8vh auto 0; text-align: center; color: var(--encre-2); }
 .fil-vide h2 { font: 400 40px var(--serif); color: var(--encre); margin: 0 0 6px; letter-spacing: -.02em; }
 .fil-vide p { margin: 0 0 22px; }
-.suggestions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: left; }
-.suggestions button {
-  border: 1px solid var(--trait); background: var(--papier); border-radius: 4px; padding: 12px 14px; font-size: 13.5px;
-  color: var(--encre-2); transition: all .2s var(--ease); text-align: left;
-}
-.suggestions button b { display: block; color: var(--encre); font-weight: 600; margin-bottom: 2px; }
-.suggestions button:hover { border-color: var(--encre-2); transform: translateY(-2px); box-shadow: var(--ombre); }
 
 .feuillet { max-width: 860px; margin: 0 auto 26px; position: relative; animation: monte .45s var(--ease); }
 .feuillet .qui {
@@ -527,7 +520,6 @@ kbd {
 .roles button:disabled { opacity: .45; cursor: default; }
 .roles .lbl { font: 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--encre-3); align-self: center; margin-right: 2px; }
 .role-tag { font: 11px var(--mono); color: var(--vermillon); border: 1px solid var(--vermillon); border-radius: 3px; padding: 0 5px; }
-.fil-vide .explique { font-size: 13.5px; color: var(--encre-2); max-width: 640px; margin: 6px auto 0; line-height: 1.5; }
 .aide-commandes { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; font-size: 14px; margin: 6px 0; }
 .aide-commandes code { font: 13px var(--mono); }
 .plume:focus-within { border-color: var(--encre-2); }

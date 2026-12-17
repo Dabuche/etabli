@@ -709,13 +709,6 @@
   }
 
   // ============================================================ fil
-  const SUGG = {
-    atelier: [["Comprendre", "Explique l'architecture de ce dossier et ses points d'entrée"], ["Réparer", "Lance les tests, trouve ce qui échoue et corrige"], ["Calculer", "Résous y'' + 0.4 y' + y = sin(2t), y(0)=0, y'(0)=1 et trace y(t) sur [0, 30]"], ["Documenter", "Rédige une note de synthèse d'une page à partir des fichiers .md du dossier"]],
-    code: [["Comprendre", "Explique l'architecture de ce dossier et ses points d'entrée"], ["Réparer", "Lance les tests, trouve ce qui échoue et propose un correctif"], ["Ajouter", "Ajoute des tests unitaires pour le module principal"], ["Relire", "Relis le code à la recherche de bugs et de failles de sécurité"]],
-    redaction: [["README", "Rédige un README clair pour ce projet (installation, usage, exemples)"], ["Reformuler", "Rends ce paragraphe plus clair et plus court : …"], ["Note", "Rédige une note de synthèse d'une page à partir des fichiers .md du dossier"], ["Courriel", "Écris un courriel factuel pour annoncer la mise en production"]],
-    analyse: [["PDF", "Résume le PDF joint en 10 points, avec les numéros de page"], ["Image", "Décris ce schéma et repère les incohérences"], ["Dossier", "Inventorie les données de ce dossier : formats, tailles, colonnes"], ["Comparer", "Compare ces deux documents et liste les différences importantes"]],
-    pensee: [["Arbitrer", "Monolithe ou microservices pour une équipe de 4 ? Donne les compromis"], ["Décomposer", "Découpe ce problème en sous-problèmes et ordonne-les : …"], ["Critiquer", "Joue l'avocat du diable sur cette idée : …"], ["Estimer", "Ordre de grandeur : combien de données produit un capteur à 1 kHz en un an ?"]],
-  };
   function videFil() {
     const fil = $("#fil");
     fil.textContent = "";
@@ -723,18 +716,6 @@
     const p = posteCourant() || { nom: "", glyphe: "" };
     v.appendChild(el("h2", null, `${p.glyphe}  Poste ${p.nom}`));
     v.appendChild(el("p", null, p.accroche + ". Le modèle travaille dans « " + ((S.etat.dossier || "").split(/[\\/]/).pop()) + " »."));
-    const g = el("div", "suggestions");
-    (SUGG[S.etat.poste] || []).forEach(([t, txt]) => {
-      const b = el("button");
-      b.appendChild(el("b", null, t));
-      b.appendChild(document.createTextNode(txt));
-      b.addEventListener("click", () => { $("#saisie").value = txt; ajuster(); $("#saisie").focus(); });
-      g.appendChild(b);
-    });
-    v.appendChild(g);
-    v.appendChild(el("p", "explique", "Les onglets en haut choisissent les outils du modèle ; changer d'onglet garde la conversation. "
-      + "Les boutons « Rôle » sous la zone de saisie (Vérifier, Planifier, Résumer…) lancent une action ponctuelle sur le travail en cours. "
-      + "Tapez / pour les commandes."));
     fil.appendChild(v);
   }
 
