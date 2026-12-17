@@ -37,9 +37,14 @@ git clone https://github.com/Dabuche/etabli.git D:\etabli
 Puis, dans `D:\etabli` : `INSTALLER.bat` (modules facultatifs), puis `START.bat`. La première
 connexion à GitHub ouvre une fenêtre de connexion.
 
-**Mettre à jour** : double-cliquez sur **`METTRE-A-JOUR.bat`** (ou `git pull` dans le
-dossier). Vos réglages, la mémoire, la carte et le `.venv` ne sont pas dans git : ils ne sont
-jamais touchés. Si `requirements.txt` a changé, relancez `INSTALLER.bat`. Dans
+**Mettre à jour** : double-cliquez sur **`METTRE-A-JOUR.bat`**. Il utilise la bibliothèque Python
+`dulwich` (installée toute seule au premier lancement) : le programme Git n'est **pas** nécessaire,
+et un dossier venu d'un **zip** est rattaché au dépôt à la première mise à jour (ses fichiers n'ont
+pas la marque « Internet » : plus de demande « Exécuter une fois ? » de PowerShell). Vos réglages,
+la mémoire, la carte et le `.venv` ne sont pas dans git : ils ne sont jamais touchés. Si des fichiers
+d'Établi ont été modifiés à la main, la mise à jour est refusée et rien n'est écrasé. Autre adresse de
+dépôt (Bitbucket, miroir, dépôt privé avec jeton dans l'URL) : la 1re ligne de `config\depot.txt`
+(ou la variable `ETABLI_DEPOT`). Si `requirements.txt` a changé, relancez `INSTALLER.bat`. Dans
 `config\security.json`, le chemin du script `ask_claude` (aide externe) est celui du PC
 d'origine : adaptez-le si vous l'utilisez.
 

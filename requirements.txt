@@ -15,3 +15,6 @@ pypdf>=4.0
 
 # Images : réduction avant envoi au modèle
 Pillow>=10.0
+
+# Mise à jour (METTRE-A-JOUR.bat) sans le programme Git : bibliothèque git en Python pur
+dulwich>=0.22

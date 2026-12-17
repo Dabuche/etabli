@@ -14,3 +14,4 @@ _tmp_tests/
 *.tmp
 state.ancien-*/
 config/etabli.ancien-*.json
+config/depot.txt
