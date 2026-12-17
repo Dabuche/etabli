@@ -77,6 +77,8 @@ def scenario(payload):
     if systeme.startswith("Tu résumes une session"):          # mémoire : résumé de session
         return ("", "TITRE: Correction de la variance\n## Fait\n- `variance()` corrigée dans `stats.py`.\n"
                     "## Suite\n- Ajouter un test sur une liste vide.", None)
+    if systeme.startswith("Tu écris un skill"):                # skills : compléter un brouillon
+        return ("", "DESCRIPTION: Analyser des ventes immobilières\n## Quand l'utiliser\n- SKILL-COMPLETE.", None)
     if systeme.startswith("Tu compactes"):                     # compaction du contexte
         return ("", "## Demandes\n- Lire les fichiers du projet.\n## État actuel\n- RÉSUMÉ-DE-COMPACTION.", None)
     if systeme.startswith("Tu tiens à jour la fiche"):         # mémoire : fiche d'état

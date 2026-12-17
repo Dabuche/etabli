@@ -19,6 +19,8 @@ DEFAUTS = {
     "memoire": {"active": True, "max_caracteres": 6000, "sessions": 5, "max_condense": 60000},
     # carte des fichiers hors du dossier de travail (state/carte.db) ; répertoires choisis par l'utilisateur
     "carte": {"active": True, "racines": [], "definitions_auto": 50},
+    # skills (skills/ et <dossier>/.etabli/skills/) : le modèle voit leur liste et choisit seul
+    "skills": {"proposer_au_modele": True},
     "poste": "atelier",
     "niveau": "prudent",
     "recents": [],
@@ -122,6 +124,7 @@ def sauver_preferences(racine, cfg):
     if not data["environnements"]:
         data.pop("environnements")
     data.setdefault("memoire", {})["active"] = bool(cfg["memoire"]["active"])
+    data.setdefault("skills", {})["proposer_au_modele"] = bool(cfg["skills"]["proposer_au_modele"])
     data.setdefault("carte", {}).update(active=bool(cfg["carte"]["active"]), racines=list(cfg["carte"]["racines"]))
     if cfg["lanceur"].get("commande"):
         data["lanceur"] = dict(cfg["lanceur"])

@@ -30,6 +30,7 @@ from . import calcul, pieces as pieces_mod
 from . import carte as carte_mod
 from . import memoire as memoire_mod
 from . import roles as roles_mod
+from . import skills as skills_mod
 from .lanceur import Lanceur
 from .perimetre import PolicyEtabli
 from .postes import POSTES, poste_valide, prompt_systeme
@@ -111,6 +112,23 @@ PROMPT_COMPACTION = (
 )
 
 
+SCHEMA_SKILL = {
+    "description": ("Charge les instructions d'un skill (savoir-faire enregistré) de la liste "
+                    "« Skills disponibles » ; suis-les ensuite pour la demande en cours."),
+    "parameters": {"type": "object",
+                   "properties": {"nom": {"type": "string", "description": "nom exact du skill"}},
+                   "required": ["nom"]},
+}
+
+PROMPT_SKILL = (
+    "Tu écris un skill pour un assistant local : des instructions réutilisables qu'il suivra "
+    "à la lettre. À partir du brouillon de l'utilisateur, écris un skill complet, concret et "
+    "vérifiable, en français, en gardant toutes ses idées et sans en inventer de contraires.\n"
+    "Réponds UNIQUEMENT ainsi :\n"
+    "DESCRIPTION: <une phrase : quand utiliser ce skill>\n"
+    "<le corps en Markdown, avec exactement ces sections, sans les commentaires <!-- --> :>\n{modele}")
+
+
 def _seuil(v):
     """Part du contexte où l'on compacte, bornée à [0,3 ; 0,95] (0,90 par défaut)."""
     try:
@@ -190,6 +208,7 @@ class Atelier:
         self._attentes = {}                              # aid -> {"ev": Event, "choix": str}
         self._appel_courant = threading.local()
         self._role = None
+        self.skills_actifs = []                          # skills choisis par l'utilisateur (pastilles)
         self._file = []                                  # messages écrits pendant un tour : [{id, texte, aparte}]
         self._file_lock = threading.Lock()
         self._accepte_file = False                       # un tour (ou une compaction) prend les messages
@@ -395,11 +414,14 @@ class Atelier:
         reg.register("calculer", calcul.SCHEMA, self._outil_calculer, ALL_MODES, "exec")
         reg.register("noter_memoire", memoire_mod.SCHEMA_NOTER, self._outil_noter_memoire, ALL_MODES, "write")
         reg.register("carte", carte_mod.SCHEMA_OUTIL, self._outil_carte, ALL_MODES, "read")
+        reg.register("utiliser_skill", SCHEMA_SKILL, self._outil_utiliser_skill, ALL_MODES, "read")
+        self.skills_actifs = []                       # nouveau dossier : aucun skill actif
         self._brancher_registre(reg)
         self.agent.system_prompt = lambda: (
             prompt_systeme(self.poste, self.workspace, self._droits_texte())
             + self._py_consigne
             + (self.memoire.bloc_prompt(self._mem_texte) if self.memoire.active else "")
+            + self._skills_consigne()
             + ("\n\n" + self._role_consigne() if self._role else ""))
         self.pieces, self.traces, self.changements = {}, {}, []
         self._dernier = self._avant_tour = None
@@ -466,6 +488,8 @@ class Atelier:
         outils = r["outils"] if r else POSTES[self.poste]["outils"]
         if "carte" in outils and not self._carte_disponible():
             outils = [o for o in outils if o != "carte"]       # carte coupée ou vide : 0 jeton
+        if r is None and self._skills_auto() and self._skills_disponibles():
+            outils = list(outils) + ["utiliser_skill"]          # un rôle garde ses seuls outils
         return outils
 
     def _appliquer_poste(self):
@@ -838,6 +862,7 @@ class Atelier:
         if self.fileops is not None:
             self.fileops._read_hashes = {}
         self._avant_tour = None
+        self.skills_actifs = []
         self.bus.publish("oubli")
         self._mem_noter()
         self._mem_nouvelle_session()                 # la conversation oubliée devient une session finie
@@ -997,6 +1022,87 @@ class Atelier:
 
     def piece(self, pid):
         return self.pieces.get(pid)
+
+    # ------------------------------------------------------------ skills (etabli.skills)
+
+    def _skills_auto(self):
+        return bool(self.config["skills"]["proposer_au_modele"])
+
+    def _skills_disponibles(self):
+        return skills_mod.lister(self.racine, self.workspace)
+
+    def _skills_consigne(self):
+        """Skills actifs (corps complet) puis, si le modèle choisit seul, la liste courte."""
+        t = ""
+        for nom in list(self.skills_actifs):
+            s = skills_mod.trouver(self.racine, self.workspace, nom)
+            if s is None:                              # supprimé du disque : on l'oublie
+                self.skills_actifs.remove(nom)
+                continue
+            t += (f"\n\n## Skill actif : {nom}\nL'utilisateur a activé ce skill : applique-le "
+                  f"à ses demandes tant qu'il est actif.\n{s['corps']}")
+        if self._role is None and self._skills_auto():
+            autres = [s for s in self._skills_disponibles() if s["nom"] not in self.skills_actifs]
+            if autres:
+                t += ("\n\n## Skills disponibles\nSi une demande correspond à l'un d'eux, appelle "
+                      "d'abord utiliser_skill(nom) puis suis ses instructions.\n"
+                      + "\n".join(f"- {s['nom']}{' (projet)' if s['portee'] == 'projet' else ''} : "
+                                  f"{s['description'] or 'sans description'}" for s in autres))
+        return t
+
+    def _outil_utiliser_skill(self, nom):
+        s = skills_mod.trouver(self.racine, self.workspace, str(nom or "").strip())
+        if s is None:
+            noms = ", ".join(x["nom"] for x in self._skills_disponibles()) or "aucun"
+            return f"ERREUR: skill inconnu « {nom} ». Disponibles : {noms}"
+        self.bus.publish("skill", nom=s["nom"], par="modele")
+        return f"Skill {s['nom']} : suis ces instructions pour la demande en cours.\n\n{s['corps']}"
+
+    def skills_etat(self):
+        return {"disponibles": self._skills_disponibles(), "actifs": list(self.skills_actifs),
+                "auto": self._skills_auto(), "modele": skills_mod.MODELE}
+
+    def skill_action(self, action, **kw):
+        nom = str(kw.get("nom") or "").strip()
+        if action == "activer":
+            if skills_mod.trouver(self.racine, self.workspace, nom) is None:
+                raise ValueError(f"skill inconnu : {nom}")
+            if nom not in self.skills_actifs:
+                self.skills_actifs.append(nom)
+            self.bus.publish("skill", nom=nom, par="utilisateur", durable=False)
+        elif action == "retirer":
+            if nom in self.skills_actifs:
+                self.skills_actifs.remove(nom)
+        elif action == "lire":
+            s = skills_mod.trouver(self.racine, self.workspace, nom)
+            if s is None:
+                raise ValueError(f"skill inconnu : {nom}")
+            return s
+        elif action == "enregistrer":
+            return skills_mod.enregistrer(self.racine, self.workspace, nom, kw.get("description"),
+                                          kw.get("corps"), kw.get("portee") or "global")
+        elif action == "auto":
+            self.config["skills"]["proposer_au_modele"] = bool(kw.get("active"))
+        elif action == "completer":
+            return self.completer_skill(nom, kw.get("description"), kw.get("corps"))
+        else:
+            raise ValueError(f"action inconnue : {action}")
+        return self.skills_etat()
+
+    def completer_skill(self, nom, description, corps):
+        """Le modèle transforme un brouillon en skill complet ; rien n'est enregistré ici."""
+        if self.occupe():
+            raise ValueError("un tour est en cours : attendez sa fin")
+        brouillon = (f"Nom : {nom or '(à proposer)'}\nDescription : {description or '(à proposer)'}\n"
+                     f"Brouillon :\n<<<\n{str(corps or '')[:skills_mod.MAX_CORPS]}\n>>>")
+        r = self.client.chat([{"role": "system", "content": PROMPT_SKILL.format(modele=skills_mod.MODELE)},
+                              {"role": "user", "content": brouillon}],
+                             max_tokens=3000, reasoning_effort="off", temperature=0.3)
+        texte = (r.content or "").strip()
+        m = re.match(r"DESCRIPTION\s*:\s*(.+?)\n(.*)", texte, re.S)
+        if m:
+            return {"description": m.group(1).strip()[:skills_mod.MAX_DESC], "corps": m.group(2).strip()}
+        return {"description": str(description or ""), "corps": texte}
 
     # ------------------------------------------------------------ carte du périmètre
 
@@ -1419,6 +1525,7 @@ class Atelier:
             "python": self.python,
             "ports": {"modele": self.port_modele(), "etabli": self.config["interface"]["port"]},
             "memoire": {"active": self.memoire.active, "injectee": bool(self._mem_texte)},
+            "skills": {"actifs": list(self.skills_actifs), "auto": self._skills_auto()},
         }
 
     def carnet_markdown(self):

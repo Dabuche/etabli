@@ -735,6 +735,94 @@ class TestRoles(unittest.TestCase):
         self.assertEqual({t["function"]["name"] for t in p.get("tools") or []}, {"read_file"})
 
 
+
+class TestSkills(unittest.TestCase):
+    def atelier(self, auto=True):
+        from etabli import skills
+        c = cfg()
+        c["skills"]["proposer_au_modele"] = auto
+        at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), c)
+        at.ouvrir(dossier_demo(), "r")
+        skills.enregistrer(at.racine, None, "stats-moi", "Analyse statistique", "UTILISER-SCIPY-STATS", "global")
+        skills.enregistrer(at.racine, None, "rapport", "Rapport court", "CORPS-RAPPORT", "global")
+        return at
+
+    def tour(self, at, texte, role=None):
+        at.envoyer(texte, [], None, role)
+        at._tour.join(30)
+        p = faux_llama.journal[-1]
+        return p, p["messages"][0]["content"], {t["function"]["name"] for t in p.get("tools") or []}
+
+    def test_skill_active_dans_les_consignes_jusqua_clear(self):
+        at = self.atelier(auto=False)
+        at.skill_action("activer", nom="stats-moi")
+        _, sys_, outils = self.tour(at, "bonjour")
+        self.assertIn("## Skill actif : stats-moi", sys_)
+        self.assertIn("UTILISER-SCIPY-STATS", sys_)
+        _, sys_, _ = self.tour(at, "encore")                        # reste actif au tour suivant
+        self.assertIn("UTILISER-SCIPY-STATS", sys_)
+        self.assertEqual(at.etat()["skills"]["actifs"], ["stats-moi"])
+        at.oublier()
+        self.assertEqual(at.skills_actifs, [])
+        with self.assertRaises(ValueError):
+            at.skill_action("activer", nom="inconnu")
+
+    def test_auto_coupe_zero_jeton(self):
+        at = self.atelier(auto=False)
+        _, sys_, outils = self.tour(at, "bonjour")
+        self.assertNotIn("utiliser_skill", outils)
+        self.assertNotIn("Skills disponibles", sys_)
+
+    def test_auto_liste_et_outil(self):
+        at = self.atelier(auto=True)
+        at.skill_action("activer", nom="rapport")
+        _, sys_, outils = self.tour(at, "bonjour")
+        self.assertIn("utiliser_skill", outils)
+        self.assertIn("- stats-moi : Analyse statistique", sys_)
+        self.assertNotIn("- rapport :", sys_)                       # déjà actif : pas listé deux fois
+        self.assertIn("UTILISER-SCIPY-STATS", at._outil_utiliser_skill("stats-moi"))
+        self.assertTrue(at._outil_utiliser_skill("nope").startswith("ERREUR"))
+        at.skill_action("auto", active=False)
+        _, sys_, outils = self.tour(at, "bonjour")
+        self.assertNotIn("utiliser_skill", outils)
+
+    def test_role_sans_outil_skill(self):
+        at = self.atelier(auto=True)
+        at.skill_action("activer", nom="stats-moi")
+        _, sys_, outils = self.tour(at, "", "verifier")
+        self.assertNotIn("utiliser_skill", outils)
+        self.assertIn("UTILISER-SCIPY-STATS", sys_)
+
+    def test_skill_supprime_du_disque_oublie(self):
+        at = self.atelier(auto=False)
+        at.skill_action("activer", nom="rapport")
+        shutil.rmtree(os.path.join(at.racine, "skills", "rapport"))
+        _, sys_, _ = self.tour(at, "bonjour")
+        self.assertNotIn("CORPS-RAPPORT", sys_)
+        self.assertEqual(at.skills_actifs, [])
+
+    def test_changer_de_dossier_vide_les_actifs(self):
+        at = self.atelier(auto=False)
+        at.skill_action("activer", nom="rapport")
+        at.ouvrir(dossier_demo(), "r")
+        self.assertEqual(at.skills_actifs, [])
+
+    def test_completer_par_le_modele(self):
+        at = self.atelier()
+        r = at.skill_action("completer", nom="dv3f", description="", corps="analyser les ventes")
+        self.assertEqual(r["description"], "Analyser des ventes immobilières")
+        self.assertIn("SKILL-COMPLETE", r["corps"])
+        self.assertIn("analyser les ventes", faux_llama.journal[-1]["messages"][1]["content"])
+
+    def test_auto_memorise(self):
+        rac = os.path.join(TMP, "racine_pref_" + uuid.uuid4().hex[:6])
+        os.makedirs(os.path.join(rac, "config"))
+        c = cfg()
+        c["skills"]["proposer_au_modele"] = False
+        config_mod.sauver_preferences(rac, c)
+        self.assertFalse(config_mod.charger(rac)["skills"]["proposer_au_modele"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
