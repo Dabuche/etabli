@@ -205,11 +205,12 @@ Claude Code se copie tel quel.
 - **Où** : `skills/<nom>/SKILL.md` dans le dossier d'Établi (tous les projets) ou
   `<dossier de travail>/.etabli/skills/<nom>/SKILL.md` (ce projet ; prioritaire à nom égal).
   Exemple fourni : `skills/exemple-rapport`.
-- **Activer** : bouton « Skills » puis un clic, `/skill nom`, ou Ctrl+K. Le skill actif
+- **Activer** : bouton « Skills » puis un clic, `/nom-du-skill` (ou `/skill nom`), ou Ctrl+K. Le skill actif
   s'affiche en pastille au-dessus de la zone de saisie et vaut pour toutes les demandes
   suivantes, jusqu'au ✕, à `/clear` ou au changement de dossier.
-- **Le modèle choisit seul** (activé par défaut) : il voit la liste des skills (nom et
-  description) et charge celui qui convient avec l'outil `utiliser_skill`. Le fil l'indique.
+- **Le modèle choisit seul** (activé par défaut) : il voit la liste des skills « tous les
+  projets » (nom et description) et charge celui qui convient avec l'outil `utiliser_skill`.
+  Les skills d'un projet ne lui sont jamais proposés : vous seul les activez. Le fil l'indique.
   Coût : quelques jetons par skill à chaque appel. À couper dans le panneau Skills ou par
   `/skills auto off`.
 - **Créer** : « ＋ Nouveau skill » en tête du panneau Skills (ou `/nouveau-skill`) ouvre un
@@ -218,8 +219,9 @@ Claude Code se copie tel quel.
   quelques lignes en skill complet, à relire avant d'enregistrer. « ✎ Modifier » dans le
   même panneau rouvre un skill existant.
 
-Le modèle ne peut pas écrire dans `skills/` (dossier d'Établi) ; un skill de projet n'est
-jamais activé sans vous.
+Le modèle ne peut pas écrire dans `skills/` (dossier d'Établi). Il peut écrire dans
+`.etabli/` d'un dossier ouvert en écriture : c'est pourquoi un skill de projet n'est jamais
+proposé au modèle ni activé sans vous.
 
 ### Niveaux de garde
 

@@ -45,8 +45,9 @@ modèle qui guide vers un skill efficace.
 ## Contraintes
 - Le serveur écrit les fichiers de skill (route d'API), jamais le modèle par ses outils.
 - Un skill de projet vient d'un dossier que le modèle ou un tiers peut avoir écrit : il
-  n'est **jamais** activé tout seul, il est marqué « projet » dans la liste, et son texte
-  est injecté comme consigne de l'utilisateur (c'est l'utilisateur qui l'active).
+  n'est **jamais** activé tout seul ni proposé au modèle (liste automatique et outil
+  `utiliser_skill` : skills globaux seulement) ; il n'arrive au modèle que si l'utilisateur
+  l'active (décision prise à la relecture).
 - Nom de skill : `[a-z0-9-]`, 40 caractères au plus ; pas de chemin.
 - Les skills actifs sont conservés par la compaction (ils vivent dans les consignes, pas
   dans l'historique) et vidés par `/clear` ou au changement de dossier.

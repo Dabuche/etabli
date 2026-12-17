@@ -320,6 +320,7 @@
     (e.pieces || []).forEach((p) => ajouterPiece(p, false));
     registre();
     pastillesSkills();
+    get("/api/skills").then((r) => { S.skillsListe = r.disponibles; }).catch(() => {});   // pour /nom-du-skill
     if (!$("#fil").children.length) videFil();
     $("#saisie").focus();
   }
@@ -421,6 +422,7 @@
       const r = await actionSkill("enregistrer", { nom: iNom.value.trim(), description: iDesc.value, corps: tCorps.value, portee: choix });
       if (!r) return;
       toast(`Skill ${r.nom} enregistré (${r.portee === "projet" ? "ce projet" : "tous les projets"})`);
+      get("/api/skills").then((x) => { S.skillsListe = x.disponibles; }).catch(() => {});
       if (activer) await activerSkill(r.nom);
     };
     bouton("Enregistrer", "btn-plein", () => enregistrer(false));
@@ -1396,8 +1398,11 @@
   function listeCommandes() {
     const r = ((S.etat && S.etat.roles) || []).map((x) => ({ n: x.id.replace(/^perso-/, ""), a: "[précision]",
       d: `rôle ${x.nom} : ${x.aide}`, f: (t) => lancerRole(x.id, t || "") }));
+    const pris = new Set([...COMMANDES.map((c) => c.n), ...Object.keys(ALIAS), ...r.map((c) => c.n)]);
+    const sk = (S.skillsListe || []).filter((k) => !pris.has(k.nom))         // /nom-du-skill, sauf collision
+      .map((k) => ({ n: k.nom, a: "", d: `skill : ${k.description || "sans description"}`, f: () => activerSkill(k.nom) }));
     const i = COMMANDES.findIndex((c) => c.n === "status");
-    return [...COMMANDES.slice(0, i), ...r, ...COMMANDES.slice(i)];
+    return [...COMMANDES.slice(0, i), ...r, ...sk, ...COMMANDES.slice(i)];
   }
   function trouverCommande(nom) { nom = ALIAS[nom] || nom; return listeCommandes().find((c) => c.n === nom); }
   async function executerCommande(texte) {

@@ -488,7 +488,7 @@ class Atelier:
         outils = r["outils"] if r else POSTES[self.poste]["outils"]
         if "carte" in outils and not self._carte_disponible():
             outils = [o for o in outils if o != "carte"]       # carte coupée ou vide : 0 jeton
-        if r is None and self._skills_auto() and self._skills_disponibles():
+        if r is None and self._skills_auto() and self._skills_pour_modele():
             outils = list(outils) + ["utiliser_skill"]          # un rôle garde ses seuls outils
         return outils
 
@@ -1031,6 +1031,12 @@ class Atelier:
     def _skills_disponibles(self):
         return skills_mod.lister(self.racine, self.workspace)
 
+    def _skills_pour_modele(self):
+        """Skills que le modèle peut charger seul : ceux du dossier d'Établi, que lui ne peut
+        pas écrire. Un skill de projet (écrit par le modèle ou par un tiers) ne lui parvient
+        que si l'utilisateur l'active."""
+        return [s for s in self._skills_disponibles() if s["portee"] == "global"]
+
     def _skills_consigne(self):
         """Skills actifs (corps complet) puis, si le modèle choisit seul, la liste courte."""
         t = ""
@@ -1042,18 +1048,18 @@ class Atelier:
             t += (f"\n\n## Skill actif : {nom}\nL'utilisateur a activé ce skill : applique-le "
                   f"à ses demandes tant qu'il est actif.\n{s['corps']}")
         if self._role is None and self._skills_auto():
-            autres = [s for s in self._skills_disponibles() if s["nom"] not in self.skills_actifs]
+            autres = [s for s in self._skills_pour_modele() if s["nom"] not in self.skills_actifs]
             if autres:
                 t += ("\n\n## Skills disponibles\nSi une demande correspond à l'un d'eux, appelle "
                       "d'abord utiliser_skill(nom) puis suis ses instructions.\n"
-                      + "\n".join(f"- {s['nom']}{' (projet)' if s['portee'] == 'projet' else ''} : "
+                      + "\n".join(f"- {s['nom']} : "
                                   f"{s['description'] or 'sans description'}" for s in autres))
         return t
 
     def _outil_utiliser_skill(self, nom):
-        s = skills_mod.trouver(self.racine, self.workspace, str(nom or "").strip())
+        s = skills_mod.trouver(self.racine, None, str(nom or "").strip())     # jamais un skill de projet
         if s is None:
-            noms = ", ".join(x["nom"] for x in self._skills_disponibles()) or "aucun"
+            noms = ", ".join(x["nom"] for x in self._skills_pour_modele()) or "aucun"
             return f"ERREUR: skill inconnu « {nom} ». Disponibles : {noms}"
         self.bus.publish("skill", nom=s["nom"], par="modele")
         return f"Skill {s['nom']} : suis ces instructions pour la demande en cours.\n\n{s['corps']}"
