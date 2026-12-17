@@ -189,7 +189,8 @@ class Atelier:
         self.audit = Audit(os.path.join(self.etat_dir, "audit.jsonl"))
         self.historique = Historique(self.etat_dir)       # flèche du haut dans la saisie
         self.client = LlamaClient(base_url=config["serveur"]["url"],
-                                  timeout=config["serveur"]["timeout_s"])
+                                  timeout=config["serveur"]["timeout_s"],
+                                  silence_flux=config["serveur"].get("silence_flux_s", 180))
         self.caps = {"ok": False, "model": "", "n_ctx": 0, "vision": False, "error": "non sondé"}
         self.workspace = None
         self.droits = "r"

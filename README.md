@@ -430,11 +430,13 @@ En ligne de commande (lecture seule) :
 ## Réglages (`config/etabli.json`)
 
 ```json
-{ "serveur": { "url": "http://127.0.0.1:8083" },
+{ "serveur": { "url": "http://127.0.0.1:8083", "silence_flux_s": 180 },
   "interface": { "port": 8787, "navigateur": "app" },
   "agent": { "max_jetons": 16384, "max_jetons_pensee": 24576 },
   "contexte": { "max_jetons_outil": 1800, "max_jetons_piece": 3000, "seuil_compaction": 0.90 } }
 ```
+**Serveur figé.** Si le serveur ne produit plus rien pendant `silence_flux_s` secondes (180 par défaut) au milieu d'une réponse, Établi coupe la connexion, affiche l'erreur avec l'état des slots (`/slots`) et rend la main. Les requêtes courtes (`/props`, `/tokenize`) sont limitées à 20 s.
+
 **Compaction.** La taille du contexte est lue sur le serveur (le `-c` du lancement), pas fixée
 dans Établi. Quand le contexte réellement occupé dépasse `seuil_compaction` (90 % du `-c` par
 défaut), Établi compacte avant d'envoyer la requête suivante. Le compte inclut les définitions

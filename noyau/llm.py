@@ -144,9 +144,15 @@ def _openai_messages(messages):
 class LlamaClient:
     """Client HTTP minimal pour llama.cpp server (stream SSE)."""
 
-    def __init__(self, base_url="http://127.0.0.1:8083", timeout=300):
+    def __init__(self, base_url="http://127.0.0.1:8083", timeout=300, silence_flux=180):
         self.base_url = _check_host(base_url).rstrip("/")
         self.timeout = timeout
+        # silence maximal AU MILIEU d'une génération (après le premier octet reçu) : au-delà,
+        # le serveur est figé et on rend la main plutôt que d'attendre `timeout` (30 min)
+        self.silence_flux = silence_flux
+        # requêtes courtes (/props, /tokenize, /slots) : jamais plus de quelques secondes,
+        # sinon un serveur occupé ou figé bloquerait l'atelier sans moyen de l'arrêter
+        self.timeout_court = 20
         self.model = None  # nom du modèle (informatif ; llama.cpp en a un seul)
 
     # ---------------------------------------------------------------- interne
@@ -161,7 +167,7 @@ class LlamaClient:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=self.timeout_court) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             e.close()
@@ -211,6 +217,8 @@ class LlamaClient:
                     return
                 while not abandon.is_set():
                     line = resp.readline()
+                    if line:
+                        tenu["dernier"] = time.time()       # le flux a démarré : on surveille sa cadence
                     q.put(line)
                     if not line:
                         return
@@ -226,6 +234,11 @@ class LlamaClient:
                 try:
                     item = q.get(timeout=0.2)
                 except queue.Empty:
+                    dernier = tenu.get("dernier")
+                    if self.silence_flux and dernier and time.time() - dernier > self.silence_flux:
+                        raise LlamaError(
+                            f"le serveur ne produit plus rien depuis {int(time.time() - dernier)} s en pleine "
+                            f"génération sur {path} (flux figé) ; connexion coupée. {self.diagnostic_slots()}")
                     continue
                 if isinstance(item, LlamaError):
                     raise item
@@ -250,6 +263,20 @@ class LlamaClient:
                     threading.Thread(target=_interrupt_connection, args=(resp,), daemon=True).start()
                 else:
                     _interrupt_connection(resp)
+
+    def diagnostic_slots(self):
+        """Une ligne sur l'état des slots du serveur (GET /slots), pour comprendre un blocage.
+        Jamais d'exception : au pire un texte d'échec."""
+        try:
+            slots = self._request("GET", "/slots")
+            if not isinstance(slots, list):
+                return "état des slots : réponse inattendue"
+            return "slots : " + " ; ".join(
+                f"#{s.get('id')} {'occupé' if s.get('is_processing') else 'libre'}"
+                + (f" ({(s.get('next_token') or [{}])[0].get('n_decoded', '?')} jetons produits)"
+                   if s.get("is_processing") else "") for s in slots if isinstance(s, dict))
+        except Exception as e:  # noqa: BLE001
+            return f"état des slots indisponible ({e})"
 
     # ---------------------------------------------------------------- API publique
 

@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 DEFAUTS = {
     # timeout_s : silence maximal du serveur (lecture d'un long prompt sur une machine chargée)
-    "serveur": {"url": "http://127.0.0.1:8083", "timeout_s": 1800},
+    "serveur": {"url": "http://127.0.0.1:8083", "timeout_s": 1800, "silence_flux_s": 180},
     "interface": {"port": 8787, "navigateur": "app", "theme": "jour"},
     # étapes d'un seul tour (appels au modèle, appels d'outils) : larges pour les longs travaux
     "agent": {"max_iterations": 1000, "max_outils": 3000, "max_jetons": 16384,

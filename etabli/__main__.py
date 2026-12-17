@@ -128,7 +128,8 @@ def carte(args):
                       lambda **e: print(f"  {e.get('dossiers')} dossiers, {e.get('fichiers')} fichiers ({e.get('duree')} s)"))
         print(f"terminé : {r['dossiers']} dossiers, {r['fichiers']} fichiers en {r['duree']} s")
     elif args.action == "definir":
-        client = LlamaClient(base_url=cfg["serveur"]["url"], timeout=cfg["serveur"]["timeout_s"])
+        client = LlamaClient(base_url=cfg["serveur"]["url"], timeout=cfg["serveur"]["timeout_s"],
+                             silence_flux=cfg["serveur"].get("silence_flux_s", 180))
         caps = client.capabilities()
         faites, _ = c.definir(client, args.nombre, publier=lambda **e: print(f"  [{e['faites']}/{e['lot']}] {e['dernier']}"),
                               modele=caps.get("model") or "")
