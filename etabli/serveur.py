@@ -192,6 +192,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(at.memoire_etat())
             if url.path == "/api/carte":
                 return self._json(at.carte_etat())
+            if url.path == "/api/skills":
+                return self._json(at.skills_etat())
             if url.path == "/api/historique":
                 return self._json({"historique": at.historique.lire()})
             if url.path == "/api/pythons":
@@ -370,6 +372,16 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError(f"{k} : texte attendu")
                 r = at.memoire_action(action, **champs)
                 if action == "activer":
+                    self._preferences()
+                return self._json(r)
+            if route == "/api/skills":
+                action = str(d.get("action") or "")
+                champs = {k: d.get(k) for k in ("nom", "description", "corps", "portee", "active") if k in d}
+                for k in ("nom", "description", "corps", "portee"):
+                    if k in champs and not isinstance(champs[k], str):
+                        raise ValueError(f"{k} : texte attendu")
+                r = at.skill_action(action, **champs)
+                if action == "auto":
                     self._preferences()
                 return self._json(r)
             if route == "/api/carte":

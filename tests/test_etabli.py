@@ -92,6 +92,18 @@ class TestServeurVerrous(unittest.TestCase):
         h.update(extra or {})
         return h
 
+    def test_skills_liste_et_nom_refuse(self):
+        r, data = self.req("GET", "/api/skills", entetes=self.bon())
+        self.assertEqual(r.status, 200)
+        e = json.loads(data)
+        self.assertIn("exemple-rapport", [x["nom"] for x in e["disponibles"]])
+        self.assertIn("## Étapes", e["modele"])
+        corps = json.dumps({"action": "enregistrer", "nom": "../x", "description": "d", "corps": "c", "portee": "global"})
+        r, _ = self.req("POST", "/api/skills", corps, self.bon())
+        self.assertEqual(r.status, 400)
+        r, _ = self.req("POST", "/api/skills", json.dumps({"action": "activer", "nom": 3}), self.bon())
+        self.assertEqual(r.status, 400)
+
     def test_sans_cookie_refuse(self):
         r, _ = self.req("GET", "/")
         self.assertEqual(r.status, 403)
