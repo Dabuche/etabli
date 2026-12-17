@@ -1184,7 +1184,11 @@ class Atelier:
                             "python -m module), les autres programmes installés (node, Rscript, java…) "
                             "et les .exe du dossier ; jamais cmd, PowerShell, curl ni del, pas de "
                             "redirection > ni de ; (écris les fichiers depuis ton script) ; "
-                            "seules les suppressions de fichiers demandent l'accord")
+                            "seules les suppressions de fichiers demandent l'accord, sauf celles de "
+                            "tes propres fichiers tmp_* : pour tester, évite de créer des fichiers "
+                            "(python -c, ou modifie directement le fichier visé) ; si un fichier de "
+                            "test est inévitable, nomme-le tmp_… puis supprime-le toi-même avec "
+                            "undo_change quand tu as fini")
         return " ; ".join(morceaux)
 
     def _droits_de(self, chemin, genre):

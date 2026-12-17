@@ -106,6 +106,23 @@ class TestNiveaux(unittest.TestCase):
         self.assertFalse(p("command", "c", "git restore a.py"))
         self.assertEqual(len(r.asked), 4)
 
+    def test_auto_nettoie_ses_tmp_sans_demander(self):
+        p, r = mk("auto")
+        self.assertTrue(p("undo", "supprimer le fichier créé tmp_test.py", "d"))
+        self.assertEqual(r.asked, [])
+        self.assertEqual(len(r.shown), 1)
+
+    def test_tmp_demande_hors_auto_et_autres_noms_toujours_demandes(self):
+        for niveau in ("prudent", "equilibre", "confiance"):
+            p, r = mk(niveau, "non")
+            self.assertFalse(p("undo", "supprimer le fichier créé tmp_a.py", "d"), niveau)
+            self.assertEqual(len(r.asked), 1)
+        p, r = mk("auto", "non", "non", "non")
+        self.assertFalse(p("undo", "supprimer le fichier créé a_tmp_x.py", "d"))
+        self.assertFalse(p("undo", "supprimer le fichier créé données.py", "d"))
+        self.assertFalse(p("command", "c", "python x.py ; warnings: suppression : os.remove tmp_a"))
+        self.assertEqual(len(r.asked), 3)
+
     def test_suppression_demandee_a_tous_les_niveaux(self):
         for niveau in ("equilibre", "confiance"):
             p, r = mk(niveau, "non")

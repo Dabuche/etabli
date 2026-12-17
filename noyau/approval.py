@@ -18,7 +18,7 @@ LEVEL_HELP = {
     "confiance": "accepte fichiers, scripts python, tests, outils et lectures git ; "
                  "demande pour pip install et les scripts à risque",
     "auto": "accepte tout ce que la garde laisse passer (fichiers, scripts, pip dans un venv) ; "
-            "demande seulement pour les suppressions de fichiers",
+            "demande seulement pour les suppressions de fichiers (sauf ses propres tmp_*)",
 }
 _FILE_KINDS = ("create", "edit", "undo")
 _GIT_READ = ("status", "diff", "log", "show")
@@ -89,6 +89,18 @@ def is_auto_command(detail):
     return stem in _TOOLS_AUTO
 
 
+TMP_PREFIX = "tmp_"
+_UNDO_TITLE = "supprimer le fichier créé "
+
+
+def is_tmp_cleanup(kind, title):
+    """Annulation d'une création dont le fichier s'appelle tmp_* : fichier jetable
+    du modèle. fileops n'accepte ce cas que si le fichier est chez nous (politique
+    d'accès), créé par le modèle et inchangé depuis (hash revérifié)."""
+    t = str(title)
+    return kind == "undo" and t.startswith(_UNDO_TITLE) and t[len(_UNDO_TITLE):].startswith(TMP_PREFIX)
+
+
 class ApprovalPolicy:
     """Appelable comme un approver : policy(kind, title, detail) -> bool.
 
@@ -142,6 +154,8 @@ class ApprovalPolicy:
         key = self._key(kind, title, detail)
         if key in self._rules:
             return self._auto(kind, title, detail, "règle de session")
+        if self.level == "auto" and is_tmp_cleanup(kind, title):
+            return self._auto(kind, title, detail, "nettoyage tmp_")
         if deletes_files(kind, title, detail):  # suppression : demandée à tous les niveaux
             pass
         elif self.level in ("equilibre", "confiance", "auto") and kind in _FILE_KINDS:
