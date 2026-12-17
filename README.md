@@ -53,6 +53,9 @@ d'origine : adaptez-le si vous l'utilisez.
    dans une console réduite et **est retenue** : la fois suivante, un clic sur la case
    Modèle du cartouche (ou `/modele`) suffit. Fermer Établi laisse le modèle allumé ;
    « Arrêter » n'arrête que ce qu'Établi a lancé.
+   Établi coupe la sélection à la souris (QuickEdit) de cette console : sur Windows, un clic dans
+   la fenêtre (ou un programme d'auto-clic) mettait en pause toute écriture et figeait le serveur
+   jusqu'à Entrée ou Ctrl+C.
 3. Une fenêtre d'application s'ouvre (Edge ou Chrome en mode `--app`). Choisissez le
    dossier et les droits, puis cliquez sur « Ouvrir l'atelier ».
 

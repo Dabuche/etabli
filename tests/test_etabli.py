@@ -524,6 +524,17 @@ class TestLanceur(unittest.TestCase):
         with self.assertRaises(ValueError):
             construire("x", "anaconda", "ia & del *", conda="a.bat")
 
+    def test_quickedit_coupe_dans_la_console_du_modele(self):
+        from etabli.lanceur import construire, sans_quickedit
+        ps = sans_quickedit(construire(r'"C:\a b\x.ps1" -V'))
+        self.assertTrue(ps[-1].startswith("& '") and "sans_quickedit.ps1'; & \"C:\\a b\\x.ps1\" -V" in ps[-1])
+        cm = sans_quickedit(construire(r"D:\llama.cpp\session.bat"))
+        self.assertEqual(cm[:2], ["cmd.exe", "/k"])
+        self.assertIn("sans_quickedit.ps1", cm[2])
+        self.assertTrue(cm[2].endswith(r"& D:\llama.cpp\session.bat"))
+        autre = ["python", "x"]
+        self.assertEqual(sans_quickedit(autre), autre)
+
     def test_lancer_attendre_puis_arreter(self):
         import socket
         from etabli import lanceur as lz

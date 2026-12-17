@@ -119,6 +119,25 @@ def construire(commande, interpreteur="auto", env_conda="", conda=None):
     return ["cmd.exe", "/k", f"{activer} && {commande}"]
 
 
+_SANS_QUICKEDIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sans_quickedit.ps1")
+
+
+def sans_quickedit(argv):
+    """argv précédé de la coupure de QuickEdit : un clic dans la console du modèle la mettrait en
+    pause et figerait le serveur. Le mode d'une console appartient à la console, il survit donc
+    au script ; sous cmd il est réappliqué en tâche de fond pendant 90 s."""
+    if not os.path.isfile(_SANS_QUICKEDIT):
+        return argv
+    if argv[0] == "powershell.exe":
+        script = _SANS_QUICKEDIT.replace("'", "''")
+        return argv[:-1] + [f"& '{script}'; {argv[-1]}"]
+    if argv[0] == "cmd.exe":
+        # en arrière-plan (start /b) : cmd remet son propre mode après chaque programme qu'il lance
+        return argv[:2] + [f'start "" /b powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden '
+                           f'-File "{_SANS_QUICKEDIT}" -Duree 90 & {argv[2]}']
+    return argv
+
+
 def ligne(argv):
     """Ligne de commande Windows. Pour cmd, toute la commande est entourée d'une paire
     de guillemets que cmd /k retire : les guillemets de l'utilisateur restent intacts."""
@@ -166,7 +185,7 @@ class Lanceur:
                 else:
                     kw.update(creationflags=_CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                cible = ligne(argv)
+                cible = ligne(sans_quickedit(argv) if self.fenetre else argv)
             else:
                 cible = argv
             try:
