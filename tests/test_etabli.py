@@ -527,12 +527,14 @@ class TestLanceur(unittest.TestCase):
     def test_quickedit_coupe_dans_la_console_du_modele(self):
         from etabli.lanceur import construire, sans_quickedit
         ps = sans_quickedit(construire(r'"C:\a b\x.ps1" -V'))
-        self.assertTrue(ps[-1].startswith("& '") and "sans_quickedit.ps1'; & \"C:\\a b\\x.ps1\" -V" in ps[-1])
+        self.assertTrue("ReadAllText(" in ps[-1] and "sans_quickedit.ps1'" in ps[-1] and ps[-1].endswith("; & \"C:\\a b\\x.ps1\" -V"))
+        self.assertNotIn("-File", ps[-1])   # un fichier marqué « Internet » faisait demander confirmation
         cm = sans_quickedit(construire(r"D:\llama.cpp\session.bat"))
         self.assertEqual(cm[:2], ["cmd.exe", "/k"])
         self.assertIn("sans_quickedit.ps1", cm[2])
         # -WindowStyle Hidden cacherait la console de cmd (le PowerShell partage la même console)
         self.assertNotIn("Hidden", cm[2])
+        self.assertNotIn("-File", cm[2])
         self.assertTrue(cm[2].endswith(r"& D:\llama.cpp\session.bat"))
         autre = ["python", "x"]
         self.assertEqual(sans_quickedit(autre), autre)

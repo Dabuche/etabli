@@ -122,6 +122,15 @@ def construire(commande, interpreteur="auto", env_conda="", conda=None):
 _SANS_QUICKEDIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sans_quickedit.ps1")
 
 
+def _charger_sans_quickedit(duree=0):
+    """Code PowerShell qui exécute sans_quickedit.ps1 en lisant son contenu : un fichier venu d'un zip ou
+    d'un téléchargement porte la marque « Internet » et PowerShell demandait « Exécuter une fois ? » à chaque
+    lancement ; un bloc de script créé depuis le texte n'est pas vérifié comme un fichier."""
+    chemin = _SANS_QUICKEDIT.replace("'", "''")
+    return (f"& ([scriptblock]::Create([IO.File]::ReadAllText('{chemin}', [Text.Encoding]::UTF8))) "
+            f"-Duree {int(duree)}")
+
+
 def sans_quickedit(argv):
     """argv précédé de la coupure de QuickEdit : un clic dans la console du modèle la mettrait en
     pause et figerait le serveur. Le mode d'une console appartient à la console, il survit donc
@@ -129,12 +138,11 @@ def sans_quickedit(argv):
     if not os.path.isfile(_SANS_QUICKEDIT):
         return argv
     if argv[0] == "powershell.exe":
-        script = _SANS_QUICKEDIT.replace("'", "''")
-        return argv[:-1] + [f"& '{script}'; {argv[-1]}"]
+        return argv[:-1] + [f"{_charger_sans_quickedit()}; {argv[-1]}"]
     if argv[0] == "cmd.exe":
         # en arrière-plan (start /b) : cmd remet son propre mode après chaque programme qu'il lance
-        return argv[:2] + [f'start "" /b powershell.exe -NoProfile -ExecutionPolicy Bypass '
-                           f'-File "{_SANS_QUICKEDIT}" -Duree 90 & {argv[2]}']
+        return argv[:2] + [f'start "" /b powershell.exe -NoProfile -ExecutionPolicy Bypass -Command '
+                           f'"{_charger_sans_quickedit(90)}" & {argv[2]}']
     return argv
 
 
