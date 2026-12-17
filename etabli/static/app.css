@@ -510,15 +510,6 @@ kbd {
 .suggestions-cmd li span { color: var(--encre-2); }
 .suggestions-cmd li[aria-selected="true"] { background: var(--encre); color: var(--papier); }
 .suggestions-cmd li[aria-selected="true"] span, .suggestions-cmd li[aria-selected="true"] b i { color: var(--papier); opacity: .8; }
-.roles { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 6px; }
-.roles button {
-  font: 12px var(--sans); color: var(--encre-2); background: transparent; border: 1px solid var(--trait-fort);
-  border-radius: 999px; padding: 2px 10px 2px 8px; cursor: pointer; transition: all .15s var(--ease);
-}
-.roles button .g { font-family: var(--mono); margin-right: 5px; color: var(--vermillon); }
-.roles button:hover:not(:disabled) { border-color: var(--encre); color: var(--encre); background: var(--fond-2); }
-.roles button:disabled { opacity: .45; cursor: default; }
-.roles .lbl { font: 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--encre-3); align-self: center; margin-right: 2px; }
 .role-tag { font: 11px var(--mono); color: var(--vermillon); border: 1px solid var(--vermillon); border-radius: 3px; padding: 0 5px; }
 .aide-commandes { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; font-size: 14px; margin: 6px 0; }
 .aide-commandes code { font: 13px var(--mono); }

@@ -167,7 +167,7 @@ puis `/redaction écris la note`.
 
 Avec un petit modèle (7–14 B), préférez les onglets spécialisés à Atelier.
 
-### Les rôles : quel travail faire maintenant (boutons sous la zone de saisie)
+### Les rôles : quel travail faire maintenant (bouton « Rôles » en haut, ou commande /)
 
 Un rôle lance **un seul tour** sur la conversation en cours, avec une consigne fixe et des
 outils réduits, puis l'onglet reprend la main. Le texte tapé dans la zone de saisie est

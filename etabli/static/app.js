@@ -338,29 +338,10 @@
     const p = posteCourant();
     $("#poste-actif").textContent = p ? `${p.glyphe} ${p.nom} — ${p.accroche}` : "";
     $("#poste-actif").title = p ? `${p.outils.length} outil(s) : ${p.outils.join(", ") || "aucun"}. Changer d'onglet garde la conversation.` : "";
-    roles();
   }
   const posteCourant = () => S.etat.postes.find((p) => p.id === S.etat.poste);
 
   // ------------------------------------------------------------ rôles (action ponctuelle)
-  function roles() {
-    const box = $("#roles");
-    box.textContent = "";
-    if (!(S.etat.roles || []).length) return;
-    box.appendChild(el("span", "lbl", "Rôle"));
-    S.etat.roles.forEach((r) => {
-      const b = el("button");
-      b.type = "button";
-      b.dataset.role = r.id;
-      b.appendChild(el("span", "g", r.glyphe));
-      b.appendChild(document.createTextNode(r.nom));
-      b.title = `${r.nom} : ${r.aide}.\nUn seul tour, sur la conversation en cours ; le texte tapé est ajouté à la consigne.`
-        + (r.ecrit ? "" : "\nNe modifie aucun fichier.");
-      b.disabled = !!S.occupe;
-      b.addEventListener("click", () => lancerRole(r.id));
-      box.appendChild(b);
-    });
-  }
   async function lancerRole(id, texteForce) {
     if (S.occupe) return toast("Un tour est en cours : attendez sa fin (un modèle local fait une chose à la fois)", true);
     const brut = texteForce != null ? texteForce : saisie.value.trim();
@@ -1070,7 +1051,6 @@
     S.occupe = v;
     document.body.classList.toggle("occupe", v);
     $("#btn-arret").hidden = !v;
-    document.querySelectorAll("#roles button").forEach((b) => { b.disabled = v; });
     // pendant un tour, on peut encore écrire : le message attend la prochaine étape du modèle
     const zone = $("#saisie");
     if (zone) zone.placeholder = v
