@@ -1,4 +1,5 @@
 """Accès web : garde réseau, fetch épinglé, recherche, outils FileOps."""
+import json
 import os
 import sys
 import unittest
@@ -101,12 +102,19 @@ class TestTexte(unittest.TestCase):
             "T\n\na\n\nb")
 
 
-DDG = (
-    '<div class="result"><h2 class="result__title"><a class="result__a" '
-    'href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexemple.org%2Fa&amp;rut=x">Titre A</a></h2>'
-    '<a class="result__snippet" href="x">Extrait <b>A</b></a></div>'
-    '<div class="result"><a class="result__a" href="https://direct.org/b">Titre B</a>'
-    '<a class="result__snippet">Extrait B</a></div>')
+REPONSE_TAVILY = json.dumps({"results": [
+    {"title": "Titre A", "url": "https://exemple.org/a", "content": "Extrait A", "score": 0.9},
+    {"title": "Titre B", "url": "https://direct.org/b", "content": "Extrait B", "score": 0.5}]}).encode()
+CLE = "tvly-cle-secrete"
+
+
+def api(statut=200, corps=REPONSE_TAVILY, appels=None, entetes=None):
+    def t(url, ip, to, mx, an, methode="GET", corps_envoye=None, entetes_envoyes=None):
+        if appels is not None:
+            appels.append({"url": url, "methode": methode, "corps": corps_envoye,
+                           "entetes": entetes_envoyes})
+        return statut, entetes or {"content-type": "application/json"}, corps
+    return t
 
 
 class TestRecherche(unittest.TestCase):
@@ -120,28 +128,62 @@ class TestRecherche(unittest.TestCase):
         r = web.encadrer("a" * 20000, "http://a.org/")
         self.assertLess(len(r), 12300)
 
-    def test_analyser_resultats(self):
-        res = web.analyser_resultats(DDG)
-        self.assertEqual([x["url"] for x in res],
-                         ["https://exemple.org/a", "https://direct.org/b"])
-        self.assertEqual(res[0]["titre"], "Titre A")
-        self.assertEqual(res[0]["extrait"], "Extrait A")
+    def rech(self, **kw):
+        kw.setdefault("cle", CLE)
+        kw.setdefault("resolveur", resolveur_realiste)
+        return web.rechercher("chat", **kw)
 
-    def test_rechercher_liste_numerotee(self):
-        t = transport_de({})
-        t = lambda url, ip, to, mx, an: (200, {"content-type": "text/html"}, DDG.encode())
-        r = web.rechercher("chat", transport=t, resolveur=resolveur_realiste)
+    def test_sans_cle_pas_de_trafic(self):
+        appels = []
+        with self.assertRaises(web.WebRefuse) as c:
+            self.rech(cle=None, transport=api(appels=appels))
+        self.assertIn("TAVILY_API_KEY", str(c.exception))
+        self.assertEqual(appels, [])
+
+    def test_appel_post_avec_cle_en_bearer(self):
+        appels = []
+        r = self.rech(transport=api(appels=appels))
+        a = appels[0]
+        self.assertEqual(a["url"], "https://api.tavily.com/search")
+        self.assertEqual(a["methode"], "POST")
+        self.assertEqual(a["entetes"]["Authorization"], "Bearer " + CLE)
+        self.assertEqual(json.loads(a["corps"])["query"], "chat")
         self.assertIn("1. Titre A — https://exemple.org/a", r)
-        self.assertIn("2. Titre B", r)
+        self.assertIn("Extrait B", r)
+        self.assertNotIn(CLE, r)
 
-    def test_rechercher_zero_resultat(self):
-        t = lambda url, ip, to, mx, an: (200, {"content-type": "text/html"}, b"<html></html>")
-        r = web.rechercher("chat", transport=t, resolveur=resolveur_realiste)
+    def test_cle_refusee_et_quota(self):
+        with self.assertRaises(web.WebRefuse) as c:
+            self.rech(transport=api(statut=401, corps=b"{}"))
+        self.assertIn("clé", str(c.exception))
+        with self.assertRaises(web.WebRefuse) as c:
+            self.rech(transport=api(statut=429, corps=b"{}"))
+        self.assertIn("quota", str(c.exception))
+
+    def test_redirection_refusee_la_cle_ne_part_pas_ailleurs(self):
+        appels = []
+        with self.assertRaises(web.WebRefuse):
+            self.rech(transport=api(statut=302, corps=b"", appels=appels,
+                                    entetes={"location": "https://autre.org/"}))
+        self.assertEqual(len(appels), 1)
+
+    def test_zero_resultat(self):
+        r = self.rech(transport=api(corps=b'{"results": []}'))
         self.assertIn("Aucun résultat", r)
 
     def test_requete_vide(self):
         with self.assertRaises(web.WebRefuse):
-            web.rechercher("  ")
+            web.rechercher("  ", cle=CLE)
+
+
+class TestCleInvisibleDesCommandes(unittest.TestCase):
+    def test_la_cle_n_est_pas_dans_l_env_des_commandes_du_modele(self):
+        from noyau import cmdguard
+        os.environ["TAVILY_API_KEY"] = "tvly-test"
+        try:
+            self.assertNotIn("TAVILY_API_KEY", cmdguard._clean_env())
+        finally:
+            del os.environ["TAVILY_API_KEY"]
 
 
 class TestFileOpsWeb(unittest.TestCase):
@@ -193,6 +235,13 @@ class TestFileOpsWeb(unittest.TestCase):
         self.assertTrue(r.startswith("REFUSE"), r)
         self.assertIn("pendant", r)
         self.assertNotIn("secret", r)
+
+    def test_recherche_sans_cle_message_clair(self):
+        self.fo.web_cle = ""
+        r = self.fo.web_search("chat")
+        self.assertTrue(r.startswith("REFUSE"), r)
+        self.assertIn("TAVILY_API_KEY", r)
+        self.assertEqual(self.appels, [])
 
     def test_adresse_privee_refusee(self):
         self.assertTrue(self.fo.web_fetch("http://192.168.0.1/").startswith("REFUSE"))

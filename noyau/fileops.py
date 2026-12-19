@@ -51,6 +51,7 @@ class FileOps:
         self.web_actif = lambda: False      # bouton Internet : relu avant, pendant, après chaque requête
         self.web_transport = None           # injection pour les tests
         self.web_resolveur = None
+        self.web_cle = None                 # clé Tavily ; None = variable TAVILY_API_KEY
         self.permissif = False              # niveau Auto : autres programmes, python -m quelconque…
 
     # ----- enveloppe commune : jamais d'exception -----
@@ -714,7 +715,9 @@ class FileOps:
         """Recherche web (DuckDuckGo). Disponible seulement bouton Internet ouvert."""
         def work():
             self._bad_arg(requete, "requete")
-            return self._web_appel(lambda annule, kw: web.rechercher(requete, annule=annule, **kw))
+            cle = self.web_cle if self.web_cle is not None else os.environ.get("TAVILY_API_KEY")
+            return self._web_appel(
+                lambda annule, kw: web.rechercher(requete, cle=cle, annule=annule, **kw))
         return self._run("web_search", str(requete)[:200], work)
 
     def web_fetch(self, url):

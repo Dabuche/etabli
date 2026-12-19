@@ -7,11 +7,12 @@ rebinding DNS : la connexion est épinglée sur l'adresse validée.
 """
 import http.client
 import ipaddress
+import json
 import socket
 import ssl
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, quote_plus, urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 MAX_OCTETS = 500_000
 TIMEOUT_S = 15
@@ -70,8 +71,9 @@ def verifier_url(url, resolveur=socket.getaddrinfo):
     return sp.geturl(), ips[0]
 
 
-def _transport_defaut(url, ip, timeout, max_octets, annule):
-    """GET épinglé sur `ip` ; Host et SNI gardent le nom d'origine."""
+def _transport_defaut(url, ip, timeout, max_octets, annule, methode="GET",
+                      corps_envoye=None, entetes_envoyes=None):
+    """Requête épinglée sur `ip` ; Host et SNI gardent le nom d'origine."""
     sp = urlsplit(url)
     https = sp.scheme == "https"
     port = sp.port or (443 if https else 80)
@@ -86,10 +88,11 @@ def _transport_defaut(url, ip, timeout, max_octets, annule):
     c = Conn(sp.hostname, port, timeout=timeout)
     try:
         chemin = (sp.path or "/") + (("?" + sp.query) if sp.query else "")
-        c.request("GET", chemin, headers={
-            "Host": sp.netloc, "User-Agent": "Etabli/1.0 (assistant local)",
-            "Accept": "text/html,text/plain;q=0.9,*/*;q=0.1",
-            "Accept-Encoding": "identity", "Connection": "close"})
+        h = {"Host": sp.netloc, "User-Agent": "Etabli/1.0 (assistant local)",
+             "Accept": "text/html,text/plain;q=0.9,application/json;q=0.9,*/*;q=0.1",
+             "Accept-Encoding": "identity", "Connection": "close"}
+        h.update(entetes_envoyes or {})
+        c.request(methode, chemin, body=corps_envoye, headers=h)
         r = c.getresponse()
         entetes = {k.lower(): v for k, v in r.getheaders()}
         morceaux, total = [], 0
@@ -106,36 +109,44 @@ def _transport_defaut(url, ip, timeout, max_octets, annule):
         c.close()
 
 
-def fetch(url, *, transport=None, resolveur=socket.getaddrinfo, annule=lambda: False, brut=False):
+def fetch(url, *, transport=None, resolveur=socket.getaddrinfo, annule=lambda: False, brut=False,
+          methode="GET", corps=None, entetes=None):
     """Lit une page publique (redirections suivies et revérifiées) -> Page.
-    brut=True : le HTML n'est pas converti en texte (pour l'analyse interne)."""
+    brut=True : le HTML n'est pas converti en texte (pour l'analyse interne).
+    methode/corps/entetes : appel d'API ; alors AUCUNE redirection n'est suivie
+    (l'en-tête d'authentification ne doit jamais partir vers un autre site)."""
     transport = transport or _transport_defaut
     courante = url
     for _ in range(MAX_REDIRECTIONS + 1):
         if annule():
             raise WebRefuse("annulé : accès internet coupé")
         courante, ip = verifier_url(courante, resolveur)
-        statut, entetes, corps = transport(courante, ip, TIMEOUT_S, MAX_OCTETS + 1, annule)
+        extra = {} if methode == "GET" and not entetes else {
+            "methode": methode, "corps_envoye": corps, "entetes_envoyes": entetes}
+        statut, ent_rep, corps_rep = transport(courante, ip, TIMEOUT_S, MAX_OCTETS + 1,
+                                               annule, **extra)
         if annule():
             raise WebRefuse("annulé : accès internet coupé")
-        if statut in _REDIRECTIONS and entetes.get("location"):
-            courante = urljoin(courante, entetes["location"])
+        if statut in _REDIRECTIONS and ent_rep.get("location"):
+            if extra:
+                raise WebRefuse("redirection refusée pour un appel d'API")
+            courante = urljoin(courante, ent_rep["location"])
             continue
         break
     else:
         raise WebRefuse("trop de redirections")
-    type_ = entetes.get("content-type", "").split(";")[0].strip().lower()
+    type_ = ent_rep.get("content-type", "").split(";")[0].strip().lower()
     if type_ and not type_.startswith(_TYPES_TEXTE):
         return Page(courante, statut, type_, f"(contenu non textuel : {type_}, non lu)", False)
-    tronque = len(corps) > MAX_OCTETS
-    corps = corps[:MAX_OCTETS]
+    tronque = len(corps_rep) > MAX_OCTETS
+    corps_rep = corps_rep[:MAX_OCTETS]
     charset = "utf-8"
-    if "charset=" in entetes.get("content-type", ""):
-        charset = entetes["content-type"].split("charset=")[1].split(";")[0].strip().strip('"')
+    if "charset=" in ent_rep.get("content-type", ""):
+        charset = ent_rep["content-type"].split("charset=")[1].split(";")[0].strip().strip('"')
     try:
-        brut_ = corps.decode(charset, errors="replace")
+        brut_ = corps_rep.decode(charset, errors="replace")
     except LookupError:
-        brut_ = corps.decode("utf-8", errors="replace")
+        brut_ = corps_rep.decode("utf-8", errors="replace")
     texte = html_vers_texte(brut_) if not brut and type_ in ("", "text/html", "application/xhtml+xml") else brut_
     return Page(courante, statut, type_, texte, tronque)
 
@@ -190,62 +201,39 @@ def encadrer(texte, source):
     return f"<<<CONTENU WEB NON FIABLE : {src}>>>\n{corps}\n<<<FIN CONTENU WEB>>>"
 
 
-class _Resultats(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.res, self.champ = [], None
-
-    def handle_starttag(self, tag, attrs):
-        if tag != "a":
-            return
-        a = dict(attrs)
-        cls = (a.get("class") or "").split()
-        if "result__a" in cls:
-            self.res.append({"titre": "", "url": _deplier(a.get("href") or ""), "extrait": ""})
-            self.champ = "titre"
-        elif "result__snippet" in cls and self.res:
-            self.champ = "extrait"
-
-    def handle_endtag(self, tag):
-        if tag == "a":
-            self.champ = None
-
-    def handle_data(self, data):
-        if self.champ and self.res:
-            self.res[-1][self.champ] += data
+URL_TAVILY = "https://api.tavily.com/search"
 
 
-def _deplier(href):
-    """Lien de redirection DuckDuckGo (…/l/?uddg=URL) -> URL réelle."""
-    if href.startswith("//"):
-        href = "https:" + href
-    sp = urlsplit(href)
-    if sp.path.startswith("/l/"):
-        cible = parse_qs(sp.query).get("uddg")
-        if cible:
-            return cible[0]
-    return href
-
-
-def analyser_resultats(html):
-    p = _Resultats()
-    p.feed(html)
-    p.close()
-    return [{"titre": " ".join(r["titre"].split()), "url": r["url"],
-             "extrait": " ".join(r["extrait"].split())} for r in p.res if r["url"]]
-
-
-def rechercher(requete, *, transport=None, resolveur=socket.getaddrinfo,
+def rechercher(requete, *, cle=None, transport=None, resolveur=socket.getaddrinfo,
                annule=lambda: False, n=8):
-    """Recherche DuckDuckGo (HTML, sans clé) -> liste numérotée encadrée."""
+    """Recherche via l'API Tavily (clé dans TAVILY_API_KEY, jamais montrée au
+    modèle ni journalisée) -> liste numérotée encadrée."""
     q = " ".join(str(requete).split())
     if not q:
         raise WebRefuse("requête vide")
-    page = fetch("https://html.duckduckgo.com/html/?q=" + quote_plus(q[:300]),
-                 transport=transport, resolveur=resolveur, annule=annule, brut=True)
-    res = analyser_resultats(page.texte)[:n]
+    if not cle:
+        raise WebRefuse("recherche indisponible : variable d'environnement "
+                        "TAVILY_API_KEY non définie (voir README)")
+    page = fetch(URL_TAVILY, transport=transport, resolveur=resolveur, annule=annule,
+                 brut=True, methode="POST",
+                 corps=json.dumps({"query": q[:300], "max_results": n,
+                                   "search_depth": "basic"}).encode("utf-8"),
+                 entetes={"Authorization": "Bearer " + cle,
+                          "Content-Type": "application/json"})
+    if page.statut in (401, 403):
+        raise WebRefuse("clé Tavily refusée (vérifie TAVILY_API_KEY)")
+    if page.statut == 429:
+        raise WebRefuse("quota Tavily atteint : réessaie plus tard")
+    if page.statut != 200:
+        raise WebRefuse(f"recherche en échec (HTTP {page.statut})")
+    try:
+        res = json.loads(page.texte).get("results") or []
+    except ValueError:
+        raise WebRefuse("réponse de recherche illisible")
+    res = [r for r in res if isinstance(r, dict) and r.get("url")][:n]
     if not res:
-        return ("Aucun résultat (ou page de contrôle anti-robot) : reformule "
-                "ou réessaie plus tard.")
-    lignes = [f"{i}. {r['titre']} — {r['url']}\n   {r['extrait']}" for i, r in enumerate(res, 1)]
+        return "Aucun résultat : reformule la recherche."
+    lignes = [f"{i}. {' '.join(str(r.get('title') or '').split())} — {r['url']}\n"
+              f"   {' '.join(str(r.get('content') or '').split())[:400]}"
+              for i, r in enumerate(res, 1)]
     return encadrer("\n".join(lignes), "recherche : " + q[:100])

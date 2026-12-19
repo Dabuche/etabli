@@ -262,7 +262,7 @@ Par défaut **Internet est coupé** (bouton rouge « INTERNET : COUPÉ ») : le 
 - **Jamais mémorisé** : coupé à chaque démarrage d'Établi et à chaque ouverture de dossier. Le cartouche du bas affiche « Internet ouvert » tant qu'il est vert.
 - **Réseau local protégé** : seules les adresses publiques sont jointes (pas de localhost, 192.168.x, 10.x, métadonnées cloud), redirections comprises ; la connexion est épinglée sur l'adresse vérifiée.
 - **Contenu non fiable** : le texte rapporté est encadré « CONTENU WEB NON FIABLE » et le modèle a pour consigne de ne jamais obéir à ce qu'il contient. Ce n'est pas une garantie : une page piégée peut tromper un modèle, d'où l'intérêt de garder le niveau de garde Prudent (vos approbations d'écriture et de commande restent actives).
-- **Limites** : pas de JavaScript, pas de téléchargement de fichiers, pages plafonnées à 500 Ko. La recherche passe par DuckDuckGo (HTML, sans clé) ; ce service répond parfois par une page anti-robot : l'outil l'indique (« Aucun résultat… »), et `web_fetch` d'une URL connue reste disponible.
+- **Limites** : pas de JavaScript, pas de téléchargement de fichiers, pages plafonnées à 500 Ko. La recherche (`web_search`) passe par l'API **Tavily** : créez une clé gratuite sur tavily.com, puis définissez la variable d'environnement `TAVILY_API_KEY` (Windows : `setx TAVILY_API_KEY tvly-…`, puis relancez Établi). La clé n'est jamais écrite dans un fichier du projet, jamais montrée au modèle ni transmise à ses commandes ; elle ne part que vers `api.tavily.com`. Sans clé, `web_search` répond comment la définir, et `web_fetch` d'une URL connue marche quand même. Vos requêtes de recherche sont envoyées à Tavily.
 
 ### Mémoire du projet (d'une session à l'autre)
 
@@ -498,7 +498,7 @@ tests_noyau/               276 tests du noyau
 state/                     audit.jsonl, sauvegardes, memoire/ et carte.db (jamais accessibles au modèle)
 ```
 
-Tests : `python -m unittest discover -s tests` (110 tests) puis `python -m unittest discover -s tests_noyau` (331).
+Tests : `python -m unittest discover -s tests` (110 tests) puis `python -m unittest discover -s tests_noyau` (335).
 Démo sans modèle : `python tests\faux_llama.py --port 8099 --demo D:\etabli-demo`, puis
 `START.bat D:\etabli-demo --modele http://127.0.0.1:8099`.
 
