@@ -158,6 +158,16 @@ class TestServeurVerrous(unittest.TestCase):
         r, _ = self.req("GET", "/static/app.js", entetes={"Cookie": self.cookie})
         self.assertEqual(r.status, 200)
 
+    def test_route_web_bascule_et_valide(self):
+        r, _ = self.req("POST", "/api/web", json.dumps({"ouvert": True}), self.bon())
+        self.assertEqual(r.status, 200)
+        self.assertIs(self.atelier.web, True)
+        r, _ = self.req("POST", "/api/web", json.dumps({"ouvert": "oui"}), self.bon())
+        self.assertNotEqual(r.status, 200)
+        self.assertIs(self.atelier.web, True)
+        r, _ = self.req("POST", "/api/web", json.dumps({"ouvert": False}), self.bon())
+        self.assertIs(self.atelier.web, False)
+
     def test_ouvrir_dossier_interdit(self):
         for d in (RACINE, "C:\\", os.environ.get("USERPROFILE", "C:\\Users")):
             r, data = self.req("POST", "/api/ouvrir", json.dumps({"dossier": d, "droits": "rw"}), self.bon())
@@ -864,6 +874,55 @@ class TestSkills(unittest.TestCase):
         c["skills"]["proposer_au_modele"] = False
         config_mod.sauver_preferences(rac, c)
         self.assertFalse(config_mod.charger(rac)["skills"]["proposer_au_modele"])
+
+
+class TestWeb(unittest.TestCase):
+    def nouveau(self):
+        at = Atelier(os.path.join(TMP, "racine_" + uuid.uuid4().hex[:6]), cfg())
+        at.ouvrir(dossier_demo(), "rw")
+        return at
+
+    def tour(self, at, texte):
+        at.envoyer(texte, [], None, None)
+        at._tour.join(30)
+        return faux_llama.journal[-1]
+
+    @staticmethod
+    def noms(p):
+        return {t["function"]["name"] for t in p.get("tools") or []}
+
+    def test_coupe_au_depart_et_outils_absents(self):
+        at = self.nouveau()
+        self.assertIs(at.web, False)
+        self.assertIs(at.etat()["web"], False)
+        p = self.tour(at, "bonjour")
+        self.assertNotIn("web_fetch", self.noms(p))
+        self.assertNotIn("web_search", self.noms(p))
+        self.assertNotIn("non fiable", p["messages"][0]["content"])
+
+    def test_ouvert_donne_les_outils_et_la_consigne(self):
+        at = self.nouveau()
+        at.choisir_web(True)
+        p = self.tour(at, "bonjour")
+        self.assertIn("web_fetch", self.noms(p))
+        self.assertIn("web_search", self.noms(p))
+        self.assertIn("non fiable", p["messages"][0]["content"])
+        self.assertIs(at.fileops.web_actif(), True)
+        at.choisir_web(False)
+        self.assertIs(at.fileops.web_actif(), False)
+        self.assertTrue(at.fileops.web_fetch("http://exemple.org/").startswith("REFUSE"))
+
+    def test_valeur_invalide(self):
+        at = self.nouveau()
+        with self.assertRaises(ValueError):
+            at.choisir_web("oui")
+
+    def test_ouvrir_un_autre_dossier_recoupe(self):
+        at = self.nouveau()
+        at.choisir_web(True)
+        at.ouvrir(dossier_demo(), "rw")
+        self.assertIs(at.web, False)
+        self.assertIs(at.fileops.web_actif(), False)
 
 
 if __name__ == "__main__":

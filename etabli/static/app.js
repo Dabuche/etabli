@@ -303,12 +303,33 @@
     return S.etat;
   }
 
+  function boutonWeb() {
+    const b = $("#btn-web"), ouvert = !!(S.etat && S.etat.web);
+    b.className = "btn-web " + (ouvert ? "web-ouvert" : "web-coupe");
+    b.textContent = ouvert ? "● INTERNET : OUVERT" : "● INTERNET : COUPÉ";
+    b.setAttribute("aria-pressed", String(ouvert));
+    b.title = ouvert ? "Internet ouvert : le modèle peut chercher et lire des pages publiques. Cliquez pour couper."
+                     : "Internet coupé : le modèle ne peut rien chercher ni lire en ligne. Cliquez pour l'ouvrir.";
+  }
+  async function basculerWeb() {
+    const ouvert = !S.etat.web;
+    try {
+      await post("/api/web", { ouvert });
+      S.etat.web = ouvert;
+      boutonWeb();
+      cartouche();
+      if (ouvert) toast("Internet ouvert : le modèle peut chercher et lire des pages. Non mémorisé.");
+    } catch (e) { toast(e.message, true); }
+  }
+  $("#btn-web").addEventListener("click", basculerWeb);
+
   function afficherAtelier() {
     $("#accueil").hidden = true;
     $("#atelier").hidden = false;
     const e = S.etat;
     postes();
     niveaux();
+    boutonWeb();
     effortUI(e.effort);
     racine();
     chargerArbre("", $("#arbre"));
@@ -677,7 +698,8 @@
     cell("Contexte", m.n_ctx ? fmtK(m.n_ctx) + " jetons" : "—");
     cell("Vision", m.vision ? "oui" : "non", m.vision ? "ok" : "");
     cell("Garde", (e.niveaux.find((n) => n.id === e.niveau) || {}).nom || e.niveau, ["confiance", "auto"].includes(e.niveau) ? "ko" : "");
-    cell("Réseau", "127.0.0.1 seul ✓", "ok", "Établi ne contacte que le serveur du modèle sur cette machine. Interface servie en local, sans aucune ressource externe.");
+    if (e.web) cell("Réseau", "Internet ouvert", "ko", "Le bouton Internet est ouvert : le modèle peut chercher et lire des pages publiques.");
+    else cell("Réseau", "127.0.0.1 seul ✓", "ok", "Établi ne contacte que le serveur du modèle sur cette machine. Interface servie en local, sans aucune ressource externe.");
     const d = new Date();
     cell("Feuille", `${String(S.numFeuillet).padStart(3, "0")} · ${d.toLocaleDateString("fr-FR")}`, "");
   }
@@ -1191,7 +1213,7 @@
         S.feuillet = S.segment = null;
         S.numFeuillet = 0; S.numOrdre = 0;
         S.annots.clear(); S.ordres.clear(); S.traces = {};
-        if (S.etat) { S.etat.dossier = ev.dossier; S.etat.droits = ev.droits; }
+        if (S.etat) { S.etat.dossier = ev.dossier; S.etat.droits = ev.droits; S.etat.web = false; boutonWeb(); }
         if (S.etat && S.etat.postes) videFil();
         break;
       case "tour":
@@ -1290,7 +1312,9 @@
         if (S.etat) { S.etat.modele = ev; cartouche(); }
         if (!$("#accueil").hidden) carteModele(ev);
         break;
-      case "reglage": break;
+      case "reglage":
+        if (ev.web !== undefined && S.etat) { S.etat.web = ev.web; boutonWeb(); cartouche(); }
+        break;
       case "carte": progresCarte(ev); break;
       case "memoire":
         if (!S.rejeu && ev.etat === "resume") toast("Mémoire : résumé des sessions finies en cours…");

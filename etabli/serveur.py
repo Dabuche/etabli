@@ -320,6 +320,9 @@ class Handler(BaseHTTPRequestHandler):
                 at.choisir_niveau(d.get("niveau"))
                 self._preferences(niveau=at.niveau)
                 return self._json({"ok": True})
+            if route == "/api/web":
+                at.choisir_web(d.get("ouvert"))
+                return self._json({"ok": True})
             if route == "/api/effort":
                 at.choisir_effort(d.get("effort"))
                 return self._json({"ok": True})

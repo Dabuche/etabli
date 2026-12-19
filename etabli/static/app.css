@@ -96,6 +96,12 @@ kbd {
 .btn-entete { display: inline-flex; align-items: center; gap: 6px; background: var(--papier); border: 1px solid var(--trait-fort); border-radius: var(--r); padding: 5px 11px; color: var(--encre); font: 600 13px var(--sans, inherit); cursor: pointer; }
 .btn-entete span { color: var(--vermillon); font-weight: 400; }
 .btn-entete kbd { font: 10.5px var(--mono); color: var(--encre-3); border: 1px solid var(--trait); border-radius: 3px; padding: 0 4px; margin-left: 2px; }
+.btn-web { font: 800 15px var(--sans, inherit); letter-spacing: .04em; color: #fff; border: 2px solid transparent; border-radius: var(--r); padding: 7px 16px; cursor: pointer; margin-right: 6px; }
+.btn-web.web-coupe { background: #b3261e; border-color: #7f1912; }
+.btn-web.web-ouvert { background: #1e7d3a; border-color: #135227; animation: pouls-web 2s ease-in-out infinite; }
+.btn-web:focus-visible { outline: 3px solid var(--encre); outline-offset: 2px; }
+@keyframes pouls-web { 0%, 100% { box-shadow: 0 0 0 0 rgba(30,125,58,.55); } 50% { box-shadow: 0 0 0 7px rgba(30,125,58,0); } }
+@media (prefers-reduced-motion: reduce) { .btn-web.web-ouvert { animation: none; } }
 .btn-entete:hover { border-color: var(--encre); background: var(--fond-2); }
 
 .etiquette, .panneau-titre {
