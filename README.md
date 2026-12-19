@@ -255,6 +255,15 @@ Les **refus durs** ne dépendent pas du niveau : disque système, dossiers
 `Windows`/`Program Files`/`AppData`, `.ssh`, `.aws`, secrets (`.env`, `*.pem`,
 `*password*`…), dossier d'Établi lui-même, shells, réseau, suppression de fichiers.
 
+### Internet : le bouton rouge / vert (en haut de l'atelier)
+
+Par défaut **Internet est coupé** (bouton rouge « INTERNET : COUPÉ ») : le modèle n'a ni `web_search` ni `web_fetch`, et le serveur refuse tout appel. Un clic sur le bouton le passe au vert : le modèle peut alors chercher et lire des pages publiques (texte seulement), sans vous demander à chaque page ; chaque requête apparaît dans le fil et dans le journal d'audit. Un clic le recoupe, y compris en pleine génération (la requête en cours est jetée).
+
+- **Jamais mémorisé** : coupé à chaque démarrage d'Établi et à chaque ouverture de dossier. Le cartouche du bas affiche « Internet ouvert » tant qu'il est vert.
+- **Réseau local protégé** : seules les adresses publiques sont jointes (pas de localhost, 192.168.x, 10.x, métadonnées cloud), redirections comprises ; la connexion est épinglée sur l'adresse vérifiée.
+- **Contenu non fiable** : le texte rapporté est encadré « CONTENU WEB NON FIABLE » et le modèle a pour consigne de ne jamais obéir à ce qu'il contient. Ce n'est pas une garantie : une page piégée peut tromper un modèle, d'où l'intérêt de garder le niveau de garde Prudent (vos approbations d'écriture et de commande restent actives).
+- **Limites** : pas de JavaScript, pas de téléchargement de fichiers, pages plafonnées à 500 Ko. La recherche passe par DuckDuckGo (HTML, sans clé) ; ce service répond parfois par une page anti-robot : l'outil l'indique (« Aucun résultat… »), et `web_fetch` d'une URL connue reste disponible.
+
 ### Mémoire du projet (d'une session à l'autre)
 
 Quand vous revenez dans un dossier, le modèle sait ce qui a été fait, décidé, et ce qui
@@ -489,7 +498,7 @@ tests_noyau/               276 tests du noyau
 state/                     audit.jsonl, sauvegardes, memoire/ et carte.db (jamais accessibles au modèle)
 ```
 
-Tests : `python -m unittest discover -s tests` (84 tests) puis `python -m unittest discover -s tests_noyau` (304).
+Tests : `python -m unittest discover -s tests` (110 tests) puis `python -m unittest discover -s tests_noyau` (331).
 Démo sans modèle : `python tests\faux_llama.py --port 8099 --demo D:\etabli-demo`, puis
 `START.bat D:\etabli-demo --modele http://127.0.0.1:8099`.
 
