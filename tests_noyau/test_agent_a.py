@@ -52,14 +52,39 @@ class TestAgentA(unittest.TestCase):
         self.assertEqual(r.iterations, 2)
         self.assertEqual(r.llm_calls, 2)
 
-    def test_boucle_detectee(self):
-        agent, _, _ = make([Reply(tool_calls=[
-            call("list_files", {"path": "."})]) for _ in range(4)])
+    def test_boucle_avertit_puis_arrete(self):
+        agent, ctx, _ = make([Reply(tool_calls=[
+            call("list_files", {"path": "."})]) for _ in range(12)])
         r = agent.run_turn("liste")
         self.assertEqual(r.stopped_reason, "error")
         self.assertIn("Boucle", r.text)
-        self.assertEqual(r.iterations, 3)
-        self.assertEqual(r.tool_calls, 3)
+        self.assertEqual(r.tool_calls, 9)                      # 3 détections x 3 appels
+        avis = [m for m in ctx.messages() if m.get("role") == "user"
+                and str(m.get("content", "")).startswith("[boucle]")]
+        self.assertEqual(len(avis), 2)                         # 2 avertissements, puis arrêt
+
+    def test_meme_appel_resultats_differents_n_est_pas_une_boucle(self):
+        agent, _, _ = make([Reply(tool_calls=[call("compteur", {})]) for _ in range(6)]
+                           + [Reply(content="fini")])
+        etat = {"n": 0}
+
+        def compteur():
+            etat["n"] += 1
+            return f"progression {etat['n']}"
+        agent.registry.register("compteur", {"description": "x", "parameters":
+                                             {"type": "object", "properties": {}}},
+                                compteur, ("code",), "read")
+        r = agent.run_turn("suis la progression")
+        self.assertEqual(r.stopped_reason, "done")
+        self.assertEqual(r.tool_calls, 6)
+
+    def test_avertissement_puis_le_modele_change_de_methode(self):
+        agent, _, _ = make([Reply(tool_calls=[call("list_files", {"path": "."})])
+                            for _ in range(3)]
+                           + [Reply(tool_calls=[call("list_files", {"path": "sous"})]),
+                              Reply(content="ok")])
+        r = agent.run_turn("liste")
+        self.assertEqual(r.stopped_reason, "done")
 
     def test_parse_error_une_relance_puis_ok(self):
         agent, ctx, _ = make([Reply(content="", parse_error="JSON invalide"),

@@ -4,6 +4,7 @@ Le moteur applique le mode (ask/plan/code) et valide les arguments pour TOUS
 les outils (noyau et plugins). Les hooks sont de l'observation : un hook qui
 plante est ignoré et journalisé ; before_tool peut seulement refuser.
 """
+import hashlib
 import json
 import logging
 import os
@@ -188,7 +189,8 @@ class Agent:
         iters = tcs = llm = ctok = 0
         parse_retries = 0
         cut_retries = 0
-        recent = []                      # signatures des 3 derniers appels
+        recent = []                      # (outil, arguments, empreinte du résultat) des 3 derniers appels
+        boucles = 0                      # détections de boucle dans ce tour
         while iters < self.max_iterations:
             if stop_event is not None and stop_event.is_set():
                 reason = "interrupted"
@@ -277,23 +279,34 @@ class Agent:
                 name = str(call.get("name", ""))
                 args = call.get("arguments") or {}
                 cid = call.get("id") or f"call_{tcs}"
-                recent.append((name, json.dumps(args, sort_keys=True,
-                                                ensure_ascii=False)))
+                result = self.registry.call(name, args, self.mode)
+                recent.append((name, json.dumps(args, sort_keys=True, ensure_ascii=False),
+                               hashlib.md5(result.encode("utf-8", "replace")).hexdigest()))
                 if len(recent) > 3:
                     recent.pop(0)
-                result = self.registry.call(name, args, self.mode)
                 key = (self._read_key(args) if name == "read_file"
                        and not result.startswith(("REFUSE", "ERREUR")) else None)
                 self.ctx.add_tool_result(cid, name, result, key=key)
             self.ctx.flush_images()   # images demandées par les outils (après tous les résultats)
             if stop:
                 break
-            # boucle : même outil + mêmes arguments 3 fois de suite
+            # boucle : même outil, mêmes arguments ET même résultat 3 fois de suite
+            # (un suivi dont la sortie change n'est pas une boucle). Les deux
+            # premières fois on prévient le modèle ; la troisième on arrête.
             if len(recent) == 3 and recent[0] == recent[1] == recent[2]:
-                reason = "error"
-                text = (f"Boucle détectée : {recent[0][0]} appelé 3 fois avec "
-                        "les mêmes arguments ; arrêt.")
-                break
+                boucles += 1
+                if boucles >= 3:
+                    reason = "error"
+                    text = (f"Boucle détectée : {recent[0][0]} appelé 9 fois avec les mêmes "
+                            "arguments et le même résultat malgré deux avertissements ; arrêt.")
+                    break
+                self.ctx.add_user(
+                    f"[boucle] Tu viens d'appeler {recent[0][0]} 3 fois de suite avec les mêmes "
+                    "arguments et tu obtiens le même résultat. Ne recommence pas. Lis ce "
+                    "résultat : s'il commence par REFUSE, la raison est donnée (la garde "
+                    "n'autorise pas cet appel). Change de méthode, ou explique à "
+                    "l'utilisateur ce qui bloque.")
+                recent.clear()
         if reason == "done" and iters >= self.max_iterations and not text:
             reason = "max_iterations"
             text = "Plafond d'itérations atteint."
