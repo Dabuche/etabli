@@ -829,6 +829,32 @@
   function defiler(force) {
     if (force || collerEnBas) { const f = fil(); f.scrollTop = f.scrollHeight; }
   }
+  // Les cadres défilants imbriqués (brouillon, sortie de commande, détails) captent la
+  // molette quand la souris passe dessus : le fil paraît bloqué. Ils ne la gardent
+  // qu'une fois cliqués (jusqu'à ce que la souris les quitte) ; sinon elle défile le fil.
+  (function molettePourLeFil() {
+    const f = $("#fil");
+    const imbrique = (cible) => {
+      for (let e = cible; e && e !== f; e = e.parentElement) {
+        if (e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e;
+      }
+      return null;
+    };
+    f.addEventListener("wheel", (ev) => {
+      if (ev.ctrlKey || ev.deltaY === 0 || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) return;
+      const c = imbrique(ev.target);
+      if (!c || c.classList.contains("defile-actif")) return;
+      ev.preventDefault();
+      f.scrollTop += ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaMode === 2 ? ev.deltaY * f.clientHeight : ev.deltaY;
+    }, { passive: false });
+    f.addEventListener("mousedown", (ev) => {
+      f.querySelectorAll(".defile-actif").forEach((x) => x.classList.remove("defile-actif"));
+      const c = imbrique(ev.target);
+      if (!c) return;
+      c.classList.add("defile-actif");
+      c.addEventListener("mouseleave", () => c.classList.remove("defile-actif"), { once: true });
+    });
+  })();
   const heure = (t) => new Date((t || Date.now() / 1000) * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 
   function feuilletVous(ev) {
