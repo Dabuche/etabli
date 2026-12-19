@@ -1,0 +1,104 @@
+"""Accès web : garde réseau, fetch épinglé, recherche, outils FileOps."""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from noyau import web  # noqa: E402
+
+
+def resolveur_vers(ip):
+    return lambda h, p, *a, **k: [(2, 1, 6, "", (ip, 0))]
+
+
+PUBLIC = "93.184.216.34"
+
+
+class TestGarde(unittest.TestCase):
+    def test_refus_adresses_et_schemas(self):
+        for u in ("file:///x", "ftp://a/", "javascript:alert(1)",
+                  "http://localhost/", "http://127.0.0.1/", "http://2130706433/",
+                  "http://0x7f.1/", "http://[::1]/", "http://[::ffff:127.0.0.1]/",
+                  "http://10.0.0.1/", "http://192.168.1.5/", "http://169.254.169.254/",
+                  "http://user:pw@exemple.org/", "http:///x", "exemple.org"):
+            with self.subTest(u=u):
+                with self.assertRaises(web.WebRefuse):
+                    web.verifier_url(u)
+
+    def test_nom_resolu_vers_adresse_privee(self):
+        with self.assertRaises(web.WebRefuse):
+            web.verifier_url("https://exemple.org/", resolveur_vers("192.168.0.9"))
+
+    def test_url_publique(self):
+        url, ip = web.verifier_url("https://exemple.org/a?b=1", resolveur_vers(PUBLIC))
+        self.assertEqual(url, "https://exemple.org/a?b=1")
+        self.assertEqual(ip, PUBLIC)
+
+
+def transport_de(reponses, appels=None):
+    """reponses : {url: (statut, entetes, corps)}."""
+    def t(url, ip, timeout, max_octets, annule):
+        if appels is not None:
+            appels.append(url)
+        return reponses[url]
+    return t
+
+
+def resolveur_realiste(h, p, *a, **k):
+    """Comme le vrai : un littéral IP se résout en lui-même, un nom en PUBLIC."""
+    import ipaddress
+    try:
+        ipaddress.ip_address(h)
+        return [(2, 1, 6, "", (h, 0))]
+    except ValueError:
+        return [(2, 1, 6, "", (PUBLIC, 0))]
+
+
+class TestFetch(unittest.TestCase):
+    def fetch(self, reponses, url, **kw):
+        return web.fetch(url, transport=transport_de(reponses),
+                         resolveur=resolveur_realiste, **kw)
+
+    def test_suit_une_redirection_publique(self):
+        r = {"http://a.org/": (302, {"location": "http://b.org/x"}, b""),
+             "http://b.org/x": (200, {"content-type": "text/html; charset=utf-8"},
+                                b"<h1>Titre</h1><p>corps</p>")}
+        p = self.fetch(r, "http://a.org/")
+        self.assertEqual(p.url, "http://b.org/x")
+        self.assertEqual(p.texte, "Titre\n\ncorps")
+
+    def test_redirection_vers_reseau_prive_refusee(self):
+        r = {"http://a.org/": (302, {"location": "http://192.168.0.1/"}, b"")}
+        with self.assertRaises(web.WebRefuse):
+            self.fetch(r, "http://a.org/")
+
+    def test_trop_de_redirections(self):
+        r = {"http://a.org/": (302, {"location": "http://a.org/"}, b"")}
+        with self.assertRaises(web.WebRefuse):
+            self.fetch(r, "http://a.org/")
+
+    def test_contenu_binaire(self):
+        r = {"http://a.org/": (200, {"content-type": "application/pdf"}, b"%PDF-1.4")}
+        self.assertTrue(self.fetch(r, "http://a.org/").texte.startswith("(contenu non textuel"))
+
+    def test_tronque(self):
+        gros = b"x" * (web.MAX_OCTETS + 10)
+        r = {"http://a.org/": (200, {"content-type": "text/plain"}, gros)}
+        p = self.fetch(r, "http://a.org/")
+        self.assertTrue(p.tronque)
+
+    def test_annule(self):
+        r = {"http://a.org/": (200, {"content-type": "text/plain"}, b"ok")}
+        with self.assertRaises(web.WebRefuse):
+            self.fetch(r, "http://a.org/", annule=lambda: True)
+
+
+class TestTexte(unittest.TestCase):
+    def test_html_vers_texte(self):
+        self.assertEqual(
+            web.html_vers_texte("<script>x()</script><h1>T</h1><p>a</p><p>b</p>"),
+            "T\n\na\n\nb")
+
+
+if __name__ == "__main__":
+    unittest.main()
