@@ -14,7 +14,7 @@ import subprocess
 import threading
 from datetime import datetime
 
-from noyau import cmdguard
+from noyau import cmdguard, web
 from noyau.policy import Denied
 
 # Dossiers jamais parcourus ni montrés (bruit + sécurité)
@@ -48,6 +48,9 @@ class FileOps:
         self.stop_event = None              # levé par /stop : la commande en cours est arrêtée
         self.stop_commande = threading.Event()  # « arrêter ce programme » : la commande seule
         self.suivi = None                   # suivi(commande, sortie) : affichage en direct
+        self.web_actif = lambda: False      # bouton Internet : relu avant, pendant, après chaque requête
+        self.web_transport = None           # injection pour les tests
+        self.web_resolveur = None
         self.permissif = False              # niveau Auto : autres programmes, python -m quelconque…
 
     # ----- enveloppe commune : jamais d'exception -----
@@ -686,6 +689,45 @@ class FileOps:
                 lines.append("(sortie tronquée)")
             return "\n".join(lines)
         return self._run("run_command", command, work)
+
+    def _web_appel(self, fn):
+        """Exécute fn(annule, kw) seulement si Internet est ouvert ; le résultat est
+        jeté si le bouton a été coupé entre-temps. Refus de la garde -> Denied."""
+        if not self.web_actif():
+            raise Denied("web_coupe", "accès internet coupé (bouton Internet)")
+        kw = {}
+        if self.web_transport is not None:
+            kw["transport"] = self.web_transport
+        if self.web_resolveur is not None:
+            kw["resolveur"] = self.web_resolveur
+        try:
+            out = fn(lambda: not self.web_actif(), kw)
+        except web.WebRefuse as e:
+            if not self.web_actif():
+                raise Denied("web_coupe", "accès internet coupé pendant la requête")
+            raise Denied("web_refuse", str(e))
+        if not self.web_actif():
+            raise Denied("web_coupe", "accès internet coupé pendant la requête")
+        return out
+
+    def web_search(self, requete):
+        """Recherche web (DuckDuckGo). Disponible seulement bouton Internet ouvert."""
+        def work():
+            self._bad_arg(requete, "requete")
+            return self._web_appel(lambda annule, kw: web.rechercher(requete, annule=annule, **kw))
+        return self._run("web_search", str(requete)[:200], work)
+
+    def web_fetch(self, url):
+        """Lit une page web publique. Disponible seulement bouton Internet ouvert."""
+        def work():
+            self._bad_arg(url, "url")
+
+            def lire(annule, kw):
+                p = web.fetch(url, annule=annule, **kw)
+                tete = f"[HTTP {p.statut}{', tronqué' if p.tronque else ''}]\n"
+                return web.encadrer(tete + p.texte, p.url)
+            return self._web_appel(lire)
+        return self._run("web_fetch", str(url)[:200], work)
 
     def ask_claude(self, question):
         """Question d'aide à Claude (service externe) via le script configuré

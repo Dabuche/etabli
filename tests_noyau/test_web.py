@@ -3,6 +3,7 @@ import os
 import sys
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from noyau import web  # noqa: E402
 
@@ -141,6 +142,71 @@ class TestRecherche(unittest.TestCase):
     def test_requete_vide(self):
         with self.assertRaises(web.WebRefuse):
             web.rechercher("  ")
+
+
+class TestFileOpsWeb(unittest.TestCase):
+    def setUp(self):
+        import json
+        import fixtures
+        from noyau.audit import Audit
+        from noyau.fileops import FileOps
+        from noyau.policy import Policy
+        self.fixtures = fixtures
+        sec = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                          "..", "config", "security.json"), encoding="utf-8"))
+        ws = fixtures.new_dir("ws")
+        hn = fixtures.new_dir("hn")
+        self.audit_path = os.path.join(hn, "state", "a.jsonl")
+        pol = Policy([(ws, "rw")], hn, security=sec, workspace=ws)
+        self.fo = FileOps(pol, lambda *a: True, Audit(self.audit_path),
+                          os.path.join(hn, "state"), ws)
+        self.appels = []
+        self.ouvert = True
+
+        def transport(url, ip, to, mx, an):
+            self.appels.append(url)
+            return 200, {"content-type": "text/html"}, b"<p>bonjour monde</p>"
+        self.fo.web_transport = transport
+        self.fo.web_resolveur = resolveur_realiste
+        self.fo.web_actif = lambda: self.ouvert
+
+    def tearDown(self):
+        self.fixtures.cleanup()
+
+    def test_ferme_refuse_sans_trafic(self):
+        self.ouvert = False
+        self.assertTrue(self.fo.web_fetch("http://a.org/").startswith("REFUSE"))
+        self.assertTrue(self.fo.web_search("chat").startswith("REFUSE"))
+        self.assertEqual(self.appels, [])
+
+    def test_ouvert_renvoie_contenu_encadre(self):
+        r = self.fo.web_fetch("http://a.org/")
+        self.assertIn("CONTENU WEB NON FIABLE", r)
+        self.assertIn("bonjour monde", r)
+
+    def test_coupe_pendant_la_requete(self):
+        def transport(url, ip, to, mx, an):
+            self.ouvert = False
+            return 200, {"content-type": "text/html"}, b"<p>secret</p>"
+        self.fo.web_transport = transport
+        r = self.fo.web_fetch("http://a.org/")
+        self.assertTrue(r.startswith("REFUSE"), r)
+        self.assertIn("pendant", r)
+        self.assertNotIn("secret", r)
+
+    def test_adresse_privee_refusee(self):
+        self.assertTrue(self.fo.web_fetch("http://192.168.0.1/").startswith("REFUSE"))
+        self.assertEqual(self.appels, [])
+
+    def test_audit(self):
+        self.fo.web_fetch("http://a.org/")
+        self.assertIn("web_fetch", open(self.audit_path, encoding="utf-8").read())
+
+    def test_outils_enregistres(self):
+        from noyau.agent import build_registry
+        noms = [t["function"]["name"] for t in build_registry(self.fo, None).schemas("ask")]
+        self.assertIn("web_search", noms)
+        self.assertIn("web_fetch", noms)
 
 
 if __name__ == "__main__":
