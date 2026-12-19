@@ -11,11 +11,12 @@ import socket
 import ssl
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, quote_plus, urljoin, urlsplit
 
 MAX_OCTETS = 500_000
 TIMEOUT_S = 15
 MAX_REDIRECTIONS = 5
+MAX_TEXTE = 12_000
 _REDIRECTIONS = (301, 302, 303, 307, 308)
 _TYPES_TEXTE = ("text/", "application/xhtml+xml", "application/json", "application/xml")
 
@@ -105,8 +106,9 @@ def _transport_defaut(url, ip, timeout, max_octets, annule):
         c.close()
 
 
-def fetch(url, *, transport=None, resolveur=socket.getaddrinfo, annule=lambda: False):
-    """Lit une page publique (redirections suivies et revérifiées) -> Page."""
+def fetch(url, *, transport=None, resolveur=socket.getaddrinfo, annule=lambda: False, brut=False):
+    """Lit une page publique (redirections suivies et revérifiées) -> Page.
+    brut=True : le HTML n'est pas converti en texte (pour l'analyse interne)."""
     transport = transport or _transport_defaut
     courante = url
     for _ in range(MAX_REDIRECTIONS + 1):
@@ -131,10 +133,10 @@ def fetch(url, *, transport=None, resolveur=socket.getaddrinfo, annule=lambda: F
     if "charset=" in entetes.get("content-type", ""):
         charset = entetes["content-type"].split("charset=")[1].split(";")[0].strip().strip('"')
     try:
-        brut = corps.decode(charset, errors="replace")
+        brut_ = corps.decode(charset, errors="replace")
     except LookupError:
-        brut = corps.decode("utf-8", errors="replace")
-    texte = html_vers_texte(brut) if type_ in ("", "text/html", "application/xhtml+xml") else brut
+        brut_ = corps.decode("utf-8", errors="replace")
+    texte = html_vers_texte(brut_) if not brut and type_ in ("", "text/html", "application/xhtml+xml") else brut_
     return Page(courante, statut, type_, texte, tronque)
 
 
@@ -179,3 +181,71 @@ def html_vers_texte(html):
     p.close()
     p._vider()
     return "\n\n".join(p.paras)
+
+
+def encadrer(texte, source):
+    """Contenu externe : cadré et neutralisé (la page ne peut pas refermer le cadre)."""
+    corps = str(texte).replace("<<<", "<<")[:MAX_TEXTE]
+    src = str(source).replace("<<<", "<<")
+    return f"<<<CONTENU WEB NON FIABLE : {src}>>>\n{corps}\n<<<FIN CONTENU WEB>>>"
+
+
+class _Resultats(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.res, self.champ = [], None
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        a = dict(attrs)
+        cls = (a.get("class") or "").split()
+        if "result__a" in cls:
+            self.res.append({"titre": "", "url": _deplier(a.get("href") or ""), "extrait": ""})
+            self.champ = "titre"
+        elif "result__snippet" in cls and self.res:
+            self.champ = "extrait"
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self.champ = None
+
+    def handle_data(self, data):
+        if self.champ and self.res:
+            self.res[-1][self.champ] += data
+
+
+def _deplier(href):
+    """Lien de redirection DuckDuckGo (…/l/?uddg=URL) -> URL réelle."""
+    if href.startswith("//"):
+        href = "https:" + href
+    sp = urlsplit(href)
+    if sp.path.startswith("/l/"):
+        cible = parse_qs(sp.query).get("uddg")
+        if cible:
+            return cible[0]
+    return href
+
+
+def analyser_resultats(html):
+    p = _Resultats()
+    p.feed(html)
+    p.close()
+    return [{"titre": " ".join(r["titre"].split()), "url": r["url"],
+             "extrait": " ".join(r["extrait"].split())} for r in p.res if r["url"]]
+
+
+def rechercher(requete, *, transport=None, resolveur=socket.getaddrinfo,
+               annule=lambda: False, n=8):
+    """Recherche DuckDuckGo (HTML, sans clé) -> liste numérotée encadrée."""
+    q = " ".join(str(requete).split())
+    if not q:
+        raise WebRefuse("requête vide")
+    page = fetch("https://html.duckduckgo.com/html/?q=" + quote_plus(q[:300]),
+                 transport=transport, resolveur=resolveur, annule=annule, brut=True)
+    res = analyser_resultats(page.texte)[:n]
+    if not res:
+        return ("Aucun résultat (ou page de contrôle anti-robot) : reformule "
+                "ou réessaie plus tard.")
+    lignes = [f"{i}. {r['titre']} — {r['url']}\n   {r['extrait']}" for i, r in enumerate(res, 1)]
+    return encadrer("\n".join(lignes), "recherche : " + q[:100])
